@@ -1,7 +1,7 @@
 // Regression tests for Stripe-only, manual-only and combined plan access.
 // Run with: node functions/entitlements.test.js   (in-memory fake Firestore, no network)
 const assert = require('assert');
-const { effectivePlan, readGrant } = require('./entitlements');
+const { effectivePlan, grantProblem, heldTerms, readGrant } = require('./entitlements');
 const { createPlanSync } = require('./plan-sync');
 
 const DELETE = Symbol('delete');
@@ -47,7 +47,8 @@ const db = {
   },
 };
 const FieldValue = { delete: () => DELETE, serverTimestamp: () => stamp(clock) };
-const logger = { info() {}, warn() {}, error() {} };
+const logged = [];
+const logger = { info() {}, warn() {}, error: (message, details) => logged.push({ message, details }) };
 const sync = createPlanSync({ db, FieldValue, logger, now: () => clock });
 
 const PRICE = {
@@ -135,7 +136,7 @@ const test = async (name, fn) => { store.clear(); clock = 1_000_000; await fn();
     await grant('m', 'family', stamp(clock - 1)); expect('m', 'free');
   });
   await test('invalid grants give nothing (typed date, unknown plan)', async () => {
-    for (const bad of [{ plan: 'Plus' }, { plan: 'free' }, { plan: 'constructor' }, {}, { plan: 'plus', expiresAt: '2030-01-01' }, { plan: 'plus', expiresAt: 4102444800000 }]) {
+    for (const bad of [{ plan: 'Plus' }, { plan: 'free' }, { plan: 'constructor' }, {}, { plan: 'plus', expiresAt: '2030-01-01' }, { plan: 'plus', expiresAt: 4102444800000 }, { plan: 'plus', expiresat: stamp(clock + 99) }, { plan: 'plus', ExpiresAt: stamp(clock + 99) }, { plan: 'plus', expires: stamp(clock + 99) }, { plan: 'plus', note: 5 }]) {
       store.set('planGrants/m', bad); await run('m'); expect('m', 'free');
       assert.strictEqual(readGrant(bad, clock).state, 'invalid');
     }
@@ -241,6 +242,182 @@ const test = async (name, fn) => { store.clear(); clock = 1_000_000; await fn();
   await test('buying Stripe after a grant expired works normally', async () => {
     await grant('c', 'plus', stamp(clock - 1)); await subscribe('c', 'active'); expect('c', 'plus', 'stripe');
     await subscribe('c', 'canceled'); expect('c', 'free');
+  });
+
+
+  console.log('Malformed grants: strict fields, last valid terms held, revocation still works');
+  const DAY = 864e5;
+  const malformedEdits = [
+    ['misspelled end date (lower case)', (end) => ({ plan: 'plus', expiresat: end })],
+    ['misspelled end date (capital E)', (end) => ({ plan: 'plus', ExpiresAt: end })],
+    ['wrong field name', (end) => ({ plan: 'plus', expires: end })],
+    ['extra field with a far-future date', (end) => ({ plan: 'plus', expiresAt: end, term: 'long' })],
+    ['capital-letter plan', (end) => ({ plan: 'Plus', expiresAt: end })],
+    ['upgrade typo (Family with a stray field)', (end) => ({ plan: 'family', expireAt: end })],
+    ['text date', () => ({ plan: 'plus', expiresAt: '2099-01-01' })],
+    ['number date', () => ({ plan: 'plus', expiresAt: 4102444800000 })],
+    ['note that is not text', () => ({ plan: 'plus', note: 5 })],
+    ['empty grant', () => ({})],
+    ['unknown plan', () => ({ plan: 'premium' })],
+  ];
+  const malformedWrite = async (uid, data) => { store.set(`planGrants/${uid}`, data); await run(uid); };
+  const farFuture = () => stamp(clock + 3650 * DAY);
+
+  await test('validation: exactly which grants are well formed', async () => {
+    const ok = [{ plan: 'plus' }, { plan: 'family' }, { plan: 'plus', expiresAt: null }, { plan: 'plus', note: 'Wyoming' }, { plan: 'family', expiresAt: stamp(clock + 1), note: '' }];
+    ok.forEach((g) => { assert.strictEqual(grantProblem(g), null, JSON.stringify(g)); assert.notStrictEqual(readGrant(g, clock).state, 'invalid'); });
+    assert.strictEqual(readGrant({ plan: 'plus' }, clock).expiresAt, null, 'intentionally undated stays undated');
+    assert.strictEqual(readGrant({ plan: 'plus', expiresAt: stamp(clock - 1) }, clock).state, 'expired', 'an ended grant is ended, not malformed');
+    malformedEdits.forEach(([label, make]) => assert.strictEqual(readGrant(make(stamp(clock + 5)), clock).state, 'invalid', label));
+    ['', 5, true, 'plus', []].forEach((g) => assert.notStrictEqual(grantProblem(g), null));
+    assert.deepStrictEqual(readGrant(null, clock), { state: 'none' });
+    assert(!/2099|4102444800000/.test(JSON.stringify(readGrant({ plan: 'plus', expiresAt: '2099-01-01' }, clock))), 'reasons never repeat grant values');
+  });
+  await test('held terms come only from server-written manual state', async () => {
+    assert.strictEqual(heldTerms(null), null);
+    assert.strictEqual(heldTerms({ plan: 'plus' }), null, 'typed plan, no source');
+    assert.strictEqual(heldTerms({ plan: 'plus', planSource: 'stripe' }), null);
+    assert.strictEqual(heldTerms({ plan: 'plus', planSource: 'none' }), null);
+    assert.strictEqual(heldTerms({ plan: 'free', planSource: 'manual' }), null);
+    assert.strictEqual(heldTerms({ plan: 'Plus', planSource: 'manual' }), null);
+    assert.deepStrictEqual(heldTerms({ plan: 'family', planSource: 'manual' }), { plan: 'family', expiresAt: null });
+  });
+  await test('a malformed NEW grant gives no manual access, whatever its content', async () => {
+    for (const [label, make] of malformedEdits) {
+      store.clear(); await malformedWrite('n', make(farFuture())); expect('n', 'free', 'none');
+      assert.strictEqual(user('n').planExpiresAt, undefined, label);
+      assert(logged.length, 'error logged'); logged.length = 0;
+    }
+  });
+  await test('a malformed grant never changes a Stripe customer, up or down', async () => {
+    for (const [label, make] of malformedEdits) {
+      store.clear(); await subscribe('s', 'active'); await malformedWrite('s', make(farFuture()));
+      expect('s', 'plus', 'stripe'); assert.strictEqual(user('s').planExpiresAt, undefined, label);
+      await subscribe('s', 'canceled'); expect('s', 'free', 'stripe');
+    }
+  });
+  await test('an existing undated manual customer keeps the same plan through any malformed edit', async () => {
+    for (const level of ['plus', 'family']) for (const [label, make] of malformedEdits) {
+      store.clear(); await grant('m', level); await malformedWrite('m', make(farFuture()));
+      expect('m', level, 'manual'); assert.strictEqual(user('m').planExpiresAt, undefined, `${level}: ${label} must not add or change an end date`);
+    }
+    assert(logged.length > 0); logged.length = 0;
+  });
+  await test('a malformed edit cannot extend, shorten or remove an existing end date', async () => {
+    for (const [label, make] of malformedEdits) {
+      store.clear(); const ends = clock + 100; await grant('m', 'plus', stamp(ends));
+      const before = user('m');
+      await malformedWrite('m', make(farFuture()));
+      const after = user('m');
+      assert.strictEqual(after.planExpiresAt.toMillis(), ends, `${label}: end date unchanged`);
+      assert.deepStrictEqual([after.plan, after.planSource, after.planAfterExpiry], [before.plan, before.planSource, before.planAfterExpiry], label);
+    }
+    logged.length = 0;
+  });
+  await test('a malformed edit cannot upgrade or downgrade the held plan', async () => {
+    await grant('m', 'plus', stamp(clock + 100)); await malformedWrite('m', { plan: 'family', expireAt: stamp(clock + 9999) });
+    expect('m', 'plus', 'manual');
+    await grant('f', 'family', stamp(clock + 100)); await malformedWrite('f', { plan: 'Plus', expiresAt: stamp(clock + 9999) });
+    expect('f', 'family', 'manual'); assert.strictEqual(user('f').planExpiresAt.toMillis(), clock + 100);
+    logged.length = 0;
+  });
+  await test('repeated malformed edits and re-syncs are stable', async () => {
+    const ends = clock + 100; await grant('m', 'family', stamp(ends));
+    for (let round = 0; round < 3; round += 1) for (const [, make] of malformedEdits) {
+      await malformedWrite('m', make(farFuture())); await run('m');
+      expect('m', 'family', 'manual'); assert.strictEqual(user('m').planExpiresAt.toMillis(), ends);
+    }
+    assert.deepStrictEqual(grantIds(), ['planGrants/m']);
+    logged.length = 0;
+  });
+  await test('access still ends at the stored date while the grant stays malformed', async () => {
+    const ends = clock + 100; await grant('m', 'family', stamp(ends)); await malformedWrite('m', { plan: 'family', expiresat: farFuture() });
+    clock += 99; expect('m', 'family', 'manual');
+    clock += 1; assert.strictEqual(effectivePlan(user('m'), clock), 'free', 'enforced before the sweep');
+    assert.strictEqual((await sync.sweepExpiredGrants()).updated, 1);
+    expect('m', 'free', 'none'); assert.strictEqual(user('m').planExpiresAt, undefined);
+    for (let i = 0; i < 3; i += 1) { await run('m'); expect('m', 'free', 'none'); clock += 10 * DAY; await sync.sweepExpiredGrants(); expect('m', 'free'); }
+    logged.length = 0;
+  });
+  await test('an undated manual member stays undated; a malformed edit cannot silently end or extend them', async () => {
+    await grant('m', 'plus'); await malformedWrite('m', { plan: 'plus', expiresat: stamp(clock + 10) });
+    clock += 365 * DAY; await sync.sweepExpiredGrants(); expect('m', 'plus', 'manual');
+    logged.length = 0;
+  });
+  await test('expiry while malformed falls back to the Stripe plan, never to the typo', async () => {
+    await subscribe('c', 'active'); await grant('c', 'family', stamp(clock + 100)); expect('c', 'family', 'manual');
+    await malformedWrite('c', { plan: 'family', expiresAt: farFuture(), extra: 1 });
+    expect('c', 'family', 'manual'); assert.strictEqual(user('c').planAfterExpiry, 'plus');
+    clock += 101; assert.strictEqual(effectivePlan(user('c'), clock), 'plus');
+    await sync.sweepExpiredGrants(); expect('c', 'plus', 'stripe');
+    await subscribe('c', 'canceled'); expect('c', 'free', 'stripe');
+    logged.length = 0;
+  });
+  await test('Stripe updates while a grant is held keep the held terms and the right fallback', async () => {
+    const ends = clock + 1000; await grant('c', 'family', stamp(ends)); await malformedWrite('c', { plan: 'family', expiresat: farFuture() });
+    await subscribe('c', 'active'); expect('c', 'family', 'manual'); assert.strictEqual(user('c').planAfterExpiry, 'plus');
+    await subscribe('c', 'active', PRICE.family, 's2'); expect('c', 'family');
+    assert.strictEqual(user('c').planExpiresAt, undefined, 'Stripe Family covers it, so no manual end date is stored');
+    await subscribe('c', 'canceled', PRICE.family, 's2'); await subscribe('c', 'canceled'); expect('c', 'free', 'stripe');
+    logged.length = 0;
+  });
+  await test('Stripe-covered terms are not kept: after Stripe ends the malformed grant gives nothing (fails closed)', async () => {
+    await subscribe('c', 'active'); await grant('c', 'plus', stamp(clock + 1000)); expect('c', 'plus', 'stripe');
+    await malformedWrite('c', { plan: 'plus', expiresat: farFuture() });
+    await subscribe('c', 'canceled'); expect('c', 'free');
+    assert(logged.length, 'the error is logged so the administrator can fix the grant'); logged.length = 0;
+  });
+  await test('Stripe cancels while a malformed grant holds a dated Family membership', async () => {
+    await subscribe('c', 'active'); await grant('c', 'family', stamp(clock + 100));
+    await malformedWrite('c', { plan: 'family', expiresat: farFuture() });
+    await subscribe('c', 'canceled'); expect('c', 'family', 'manual'); assert.strictEqual(user('c').planAfterExpiry, 'free');
+    clock += 101; assert.strictEqual(effectivePlan(user('c'), clock), 'free'); await sync.sweepExpiredGrants(); expect('c', 'free', 'stripe');
+    logged.length = 0;
+  });
+  await test('intentional deletion revokes access, held or not', async () => {
+    await grant('d', 'family'); await revoke('d'); expect('d', 'free', 'none');
+    await grant('e', 'family', stamp(clock + 100)); await malformedWrite('e', { plan: 'family', expiresat: farFuture() });
+    expect('e', 'family', 'manual'); await revoke('e'); expect('e', 'free', 'none'); assert.strictEqual(user('e').planExpiresAt, undefined);
+    await subscribe('g', 'active'); await grant('g', 'family'); await malformedWrite('g', { plan: 'family', x: 1 });
+    await revoke('g'); expect('g', 'plus', 'stripe');
+    await revoke('g'); expect('g', 'plus', 'stripe');
+    logged.length = 0;
+  });
+  await test('deletion does not look malformed, and a malformed edit does not look like deletion', async () => {
+    await grant('m', 'plus'); logged.length = 0;
+    await revoke('m'); assert.strictEqual(logged.length, 0, 'revocation logs no error'); expect('m', 'free');
+    await grant('m', 'plus'); await malformedWrite('m', { plan: 'plus', typo: 1 });
+    assert.strictEqual(logged.length, 1); assert.strictEqual(logged[0].details.keptLastValidTerms, true);
+    assert(!JSON.stringify(logged[0]).includes('typo') || logged[0].details.problem.includes('typo'), 'only field names are logged');
+    logged.length = 0;
+  });
+  await test('renewals: a corrected grant takes over, and a later typo holds the renewed date', async () => {
+    await grant('m', 'plus', stamp(clock + 100)); await malformedWrite('m', { plan: 'plus', expiresat: farFuture() });
+    clock += 50; await grant('m', 'plus', stamp(clock + 500)); expect('m', 'plus', 'manual');
+    assert.strictEqual(user('m').planExpiresAt.toMillis(), clock + 500);
+    await malformedWrite('m', { plan: 'plus', expiresAt: farFuture(), oops: 1 }); assert.strictEqual(user('m').planExpiresAt.toMillis(), clock + 500);
+    clock += 200; await grant('m', 'plus', stamp(clock + 900)); expect('m', 'plus');
+    clock += 1000; assert.strictEqual(effectivePlan(user('m'), clock), 'free');
+    logged.length = 0;
+  });
+  await test('a malformed grant cannot revive an ended membership by editing it', async () => {
+    await grant('m', 'plus', stamp(clock + 10)); clock += 11; await sync.sweepExpiredGrants(); expect('m', 'free', 'none');
+    await malformedWrite('m', { plan: 'plus', expiresat: farFuture() }); expect('m', 'free', 'none');
+    await malformedWrite('m', { plan: 'plus' }); expect('m', 'plus', 'manual'); // a valid undated grant is a real renewal
+    logged.length = 0;
+  });
+  await test('typed-in or Stripe-labelled user data is never turned into manual access', async () => {
+    store.set('users/t', { plan: 'family', planSource: 'stripe', planExpiresAt: farFuture() });
+    await malformedWrite('t', { plan: 'family', typo: 1 }); expect('t', 'free', 'none');
+    store.set('users/u', { plan: 'family' }); await malformedWrite('u', { plan: 'family', typo: 1 }); expect('u', 'free', 'none');
+    store.set('users/v', { plan: 'family', planSource: 'none' }); await malformedWrite('v', { plan: 'family', typo: 1 }); expect('v', 'free', 'none');
+    logged.length = 0;
+  });
+  await test('held terms are read inside the transaction together with the grant and Stripe records', async () => {
+    const reads = []; const real = db.runTransaction;
+    db.runTransaction = (fn) => real((tx) => fn({ ...tx, get: (ref) => { reads.push(ref.path || 'query'); return tx.get(ref); } }));
+    try { await grant('r', 'plus'); } finally { db.runTransaction = real; }
+    assert(reads.includes('users/r') && reads.includes('planGrants/r'), reads.join());
   });
 
   console.log('Enforcement helper');

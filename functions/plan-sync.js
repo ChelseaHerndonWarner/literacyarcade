@@ -4,7 +4,7 @@
 // This code never creates grants. Only an administrator does, so an account that paid through
 // Stripe can never become a permanent manual member on its own. A plan typed straight onto
 // users/{uid} is not a grant: the next sync replaces it.
-const { rank, resolveEntitlement } = require('./entitlements');
+const { heldTerms, rank, readGrant, resolveEntitlement } = require('./entitlements');
 
 const ACTIVE_STATUSES = new Set(['active', 'trialing']);
 const PRICE_TO_PLAN = {
@@ -87,8 +87,15 @@ function createPlanSync({ db, FieldValue, logger, now = () => Date.now() }) {
 
     // One transaction, so a webhook and an administrator's grant change cannot overwrite each other.
     const result = await db.runTransaction(async (tx) => {
-      const [grantSnap, subscriptionsSnap] = await Promise.all([tx.get(grantRef), tx.get(subscriptionsRef)]);
-      const grant = grantSnap.exists ? grantSnap.data() : null;
+      const [grantSnap, subscriptionsSnap, userSnap] = await Promise.all([tx.get(grantRef), tx.get(subscriptionsRef), tx.get(userRef)]);
+      let grant = grantSnap.exists ? grantSnap.data() : null;
+
+      // Deleting a grant (grantSnap.exists false) is a deliberate revocation and removes manual access.
+      // A grant that exists but is malformed is a mistake: keep the last valid manual terms from the
+      // server-written user document, so access neither stops nor outlasts its stored end date.
+      const malformed = grantSnap.exists && readGrant(grant, now()).state === 'invalid';
+      const problem = malformed ? readGrant(grant, now()).problem : null;
+      if (malformed) grant = heldTerms(userSnap.exists ? userSnap.data() : null);
 
       const stripe = bestStripeSubscription(subscriptionsSnap);
       const entitlement = resolveEntitlement({
@@ -112,13 +119,19 @@ function createPlanSync({ db, FieldValue, logger, now = () => Date.now() }) {
         stripeStatus: orDelete(fromStripe ? stripe.status : null),
       }, { merge: true });
 
-      return { plan: entitlement.plan, planSource: entitlement.planSource, stripePlan: stripe.plan, grantState: entitlement.grantState };
+      return {
+        plan: entitlement.plan, planSource: entitlement.planSource, stripePlan: stripe.plan,
+        grantState: malformed ? 'malformed' : entitlement.grantState, held: malformed && grant !== null, problem,
+      };
     });
 
-    if (result.grantState === 'invalid') {
-      logger.warn('Manual plan grant is invalid and gives no access. Check plan and expiresAt.', { userId });
+    if (result.grantState === 'malformed') {
+      logger.error('Manual plan grant is malformed and was ignored. Fix or delete planGrants/{userId}.', {
+        userId, problem: result.problem, keptLastValidTerms: result.held, plan: result.plan,
+      });
     }
-    logger.info('Synced Literacy Arcade plan.', { userId, ...result });
+    const { problem: ignored, ...summary } = result;
+    logger.info('Synced Literacy Arcade plan.', { userId, ...summary });
     return result;
   }
 

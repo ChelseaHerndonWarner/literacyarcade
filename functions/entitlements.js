@@ -19,18 +19,48 @@ const rank = (plan) => PLAN_RANK.get(plan) || 0;
 const isPaidPlan = (plan) => PAID_PLANS.has(plan);
 const toMillis = (value) => (value && typeof value.toMillis === 'function' ? value.toMillis() : null);
 
-// state: 'none' | 'active' | 'expired' | 'invalid'. An unreadable grant (unknown plan, or an
-// expiry that is not a Timestamp) gives no access, so a typing mistake cannot grant forever.
+// A grant is well formed only if it has exactly the fields we define: plan ('plus' | 'family'),
+// optional expiresAt (a Timestamp; absent or null means an intentional "no end date") and an
+// optional note (text). Anything else, including a misspelled end-date field such as `expiresat`,
+// is malformed: it must never be read as "no end date", which would mean paid access forever.
+const GRANT_FIELDS = new Set(['plan', 'expiresAt', 'note']);
+
+// Returns null when the grant is well formed, otherwise a short reason (no grant values are included).
+function grantProblem(grant) {
+  if (typeof grant !== 'object' || Array.isArray(grant)) return 'not a record';
+  const unknown = Object.keys(grant).filter((key) => !GRANT_FIELDS.has(key));
+  if (unknown.length) return `unknown field(s): ${unknown.join(', ')}`;
+  if (!isPaidPlan(grant.plan)) return 'plan is not exactly "plus" or "family"';
+  if (grant.note !== undefined && typeof grant.note !== 'string') return 'note is not text';
+  if (grant.expiresAt !== undefined && grant.expiresAt !== null && toMillis(grant.expiresAt) === null) {
+    return 'expiresAt is not a Timestamp';
+  }
+  return null;
+}
+
+// state: 'none' | 'active' | 'expired' | 'invalid'. 'invalid' (malformed) gives no access by itself;
+// plan-sync.js then keeps the account's last valid manual terms instead (see heldTerms).
 function readGrant(grant, nowMs) {
   if (!grant) return { state: 'none' };
-  if (!isPaidPlan(grant.plan)) return { state: 'invalid' };
+  const problem = grantProblem(grant);
+  if (problem) return { state: 'invalid', problem };
   if (grant.expiresAt === undefined || grant.expiresAt === null) {
     return { state: 'active', plan: grant.plan, expiresAt: null };
   }
   const expiresMs = toMillis(grant.expiresAt);
-  if (expiresMs === null) return { state: 'invalid' };
   if (expiresMs <= nowMs) return { state: 'expired' };
   return { state: 'active', plan: grant.plan, expiresAt: grant.expiresAt };
+}
+
+// The manual terms last applied by the server, taken ONLY from the stored user document, never from
+// the malformed grant. Browsers cannot write these fields (firestore.rules serverOnlyUserFields) and
+// only plan-sync.js writes planSource 'manual'. Used while a grant is malformed, so a typo can neither
+// remove a customer's access nor extend or remove its end date. null when the account's current
+// level did not come from a manual grant.
+function heldTerms(userData) {
+  if (userData?.planSource !== 'manual' || !isPaidPlan(userData.plan)) return null;
+  const expiresAt = userData.planExpiresAt === undefined ? null : userData.planExpiresAt;
+  return { plan: userData.plan, expiresAt };
 }
 
 // What should be stored on users/{uid}, given both sources.
@@ -60,4 +90,4 @@ function effectivePlan(userData, nowMs = Date.now()) {
   return rank(after) < rank(stored) ? after : stored;
 }
 
-module.exports = { effectivePlan, isPaidPlan, rank, readGrant, resolveEntitlement };
+module.exports = { effectivePlan, grantProblem, heldTerms, isPaidPlan, rank, readGrant, resolveEntitlement };

@@ -190,10 +190,98 @@ const INACTIVE = ['canceled', 'past_due', 'unpaid', 'incomplete', 'incomplete_ex
     const after = await userData(u.uid);
     assert.deepStrictEqual([after.plan, after.planExpiresAt, after.planAfterExpiry], ['free', undefined, undefined]);
   });
-  await test('3 Expiry', 'a misspelled grant gives no access', async () => {
-    const u = await account('typo');
-    await setGrant(u.uid, { plan: 'Family' });
-    await expectAccess(u, false);
+  // ── Malformed grants: strict fields, last valid terms held, revocation still works ──
+  const settled = async (uid) => { // waits until no more plan syncs are arriving for this account
+    let last = -1; let stable = 0;
+    for (let i = 0; i < 80 && stable < 12; i += 1) {
+      const now = (await userData(uid))?.planUpdatedAt?.toMillis() || 0;
+      stable = now === last ? stable + 1 : 0; last = now; await sleep(250);
+    }
+  };
+  const ms = (v) => v?.toMillis();
+  const farFuture = () => Timestamp.fromMillis(Date.now() + 3650 * 864e5);
+  const typos = [
+    ['misspelled end date', () => ({ plan: 'plus', expiresat: farFuture() })],
+    ['capital-letter plan', () => ({ plan: 'Plus', expiresAt: farFuture() })],
+    ['extra field with a far-future date', () => ({ plan: 'plus', expiresAt: farFuture(), term: 'long' })],
+    ['text date', () => ({ plan: 'plus', expiresAt: '2099-01-01' })],
+  ];
+  await test('3 Malformed grants', 'a malformed NEW grant gives no access, for every typo', async () => {
+    for (const [label, make] of typos) {
+      const u = await account('typo');
+      await setGrant(u.uid, make());
+      assert.deepStrictEqual([await plan(u.uid), (await userData(u.uid)).planSource], ['free', 'none'], label);
+      await expectAccess(u, false, label);
+    }
+  });
+  await test('3 Malformed grants', 'a malformed grant never changes a paying Stripe customer', async () => {
+    for (const [label, make] of typos) {
+      const u = await account('stripe-typo');
+      await setSub(u.uid, 's1', 'active'); await setGrant(u.uid, make());
+      assert.deepStrictEqual([await plan(u.uid), (await userData(u.uid)).planSource], ['plus', 'stripe'], label);
+      await expectAccess(u, true, label);
+      await setSub(u.uid, 's1', 'canceled'); await expectAccess(u, false, `${label} after cancel`);
+    }
+  });
+  await test('3 Malformed grants', 'an existing undated manual member keeps access through each typo, with no end date added', async () => {
+    for (const [label, make] of typos) {
+      const u = await account('held-undated');
+      await setGrant(u.uid, { plan: 'family' }); await setGrant(u.uid, make());
+      const data = await userData(u.uid);
+      assert.deepStrictEqual([data.plan, data.planSource, data.planExpiresAt], ['family', 'manual', undefined], label);
+      await expectAccess(u, true, label);
+    }
+  });
+  await test('3 Malformed grants', 'a malformed edit cannot extend a dated membership; access still ends on time', async () => {
+    const u = await account('held-dated');
+    const ends = Date.now() + 12000;
+    await setGrant(u.uid, { plan: 'family', expiresAt: Timestamp.fromMillis(ends) });
+    for (const [, make] of typos) await setGrant(u.uid, make());
+    const held = await userData(u.uid);
+    assert.deepStrictEqual([held.plan, held.planSource, ms(held.planExpiresAt)], ['family', 'manual', ends]);
+    await expectAccess(u, true, 'while held');
+    await sleep(Math.max(0, ends - Date.now()) + 750);
+    await expectAccess(u, false, 'after the stored end');
+    const sweep = await createPlanSync({ db, FieldValue, logger: { info() {}, warn() {}, error() {} } }).sweepExpiredGrants();
+    assert(sweep.updated >= 1 && sweep.failed === 0, JSON.stringify(sweep));
+    const after = await userData(u.uid);
+    assert.deepStrictEqual([after.plan, after.planSource, after.planExpiresAt], ['free', 'none', undefined]);
+    await setGrant(u.uid, { plan: 'family', expiresat: farFuture() }); // still malformed: must not revive it
+    assert.strictEqual(await plan(u.uid), 'free'); await expectAccess(u, false, 'typo after the end');
+  });
+  await test('3 Malformed grants', 'deleting a grant revokes access, whether or not it was malformed first', async () => {
+    const u = await account('revoke');
+    await setGrant(u.uid, { plan: 'plus' }); await expectAccess(u, true, 'granted');
+    await waitForSync(u.uid, () => db.doc(`planGrants/${u.uid}`).delete());
+    assert.strictEqual(await plan(u.uid), 'free'); await expectAccess(u, false, 'plain deletion');
+    const v = await account('revoke-held');
+    await setGrant(v.uid, { plan: 'plus' }); await setGrant(v.uid, { plan: 'plus', expiresat: farFuture() }); await expectAccess(v, true, 'held');
+    await waitForSync(v.uid, () => db.doc(`planGrants/${v.uid}`).delete());
+    assert.deepStrictEqual([await plan(v.uid), (await userData(v.uid)).planExpiresAt], ['free', undefined]); await expectAccess(v, false, 'deleted after typo');
+  });
+  await test('3 Malformed grants', 'repeated typos, a renewal, and Stripe updates arriving at the same time end in the right state', async () => {
+    const u = await account('busy');
+    const ends = Date.now() + 120000;
+    await setGrant(u.uid, { plan: 'family', expiresAt: Timestamp.fromMillis(ends) });
+    await Promise.all([
+      ...[0, 1, 2, 3, 4].map((i) => db.doc(`planGrants/${u.uid}`).set(typos[i % typos.length][1]())),
+      db.doc(`customers/${u.uid}/subscriptions/s1`).set({ status: 'active', items: [{ price: { id: PRICE.plus } }], stamp: nextId('s') }),
+      db.doc(`customers/${u.uid}/subscriptions/s2`).set({ status: 'active', items: [{ price: { id: PRICE.founding } }], stamp: nextId('s') }),
+    ]);
+    await settled(u.uid);
+    await db.doc(`customers/${u.uid}/subscriptions/s2`).set({ status: 'canceled', items: [{ price: { id: PRICE.founding } }], stamp: nextId('s') });
+    await Promise.all([db.doc(`planGrants/${u.uid}`).set(typos[0][1]()), db.doc(`customers/${u.uid}/subscriptions/s3`).set({ status: 'trialing', items: [{ price: { id: PRICE.plus } }], stamp: nextId('s') })]);
+    await settled(u.uid);
+    const held = await userData(u.uid);
+    assert.deepStrictEqual([held.plan, held.planSource, ms(held.planExpiresAt), held.planAfterExpiry], ['family', 'manual', ends, 'plus']);
+    await expectAccess(u, true, 'held with Stripe');
+    const renewed = ends + 600000;
+    await setGrant(u.uid, { plan: 'family', expiresAt: Timestamp.fromMillis(renewed) });
+    assert.strictEqual(ms((await userData(u.uid)).planExpiresAt), renewed, 'a valid renewal does extend');
+    await Promise.all(typos.map(([, make]) => db.doc(`planGrants/${u.uid}`).set(make())));
+    await settled(u.uid);
+    const again = await userData(u.uid);
+    assert.deepStrictEqual([again.plan, ms(again.planExpiresAt)], ['family', renewed]);
   });
 
   // ── Browser protections ──
@@ -210,6 +298,24 @@ const INACTIVE = ['canceled', 'past_due', 'unpaid', 'incomplete', 'incomplete_ex
     const fresh = await signUp('selfmade');
     attempts.push(await firestore(fresh, 'PATCH', `users/${fresh.uid}`, { plan: str('plus') }));
     assert.deepStrictEqual(attempts.map((r) => r.status), attempts.map(() => 403));
+  });
+  await test('4 Protection', 'browsers cannot forge the stored manual terms that a malformed grant would keep', async () => {
+    const u = await account('forger', { plan: 'free' });
+    const when = { timestampValue: new Date(Date.now() + 9e9).toISOString() };
+    const forged = [
+      await firestore(u, 'PATCH', `users/${u.uid}`, { plan: str('family'), planSource: str('manual'), planExpiresAt: when }),
+      await firestore(u, 'PATCH', `users/${u.uid}`, { planSource: str('manual') }, '?updateMask.fieldPaths=planSource'),
+      await firestore(u, 'PATCH', `users/${u.uid}`, { planExpiresAt: when }, '?updateMask.fieldPaths=planExpiresAt'),
+      await firestore(u, 'PATCH', `users/${u.uid}`, { planAfterExpiry: str('family') }, '?updateMask.fieldPaths=planAfterExpiry'),
+      await firestore(u, 'DELETE', `users/${u.uid}`),
+    ];
+    const other = await signUp('forger-new');
+    forged.push(await firestore(other, 'PATCH', `users/${other.uid}`, { plan: str('family'), planSource: str('manual') }));
+    assert.deepStrictEqual(forged.map((r) => r.status), forged.map(() => 403));
+    const data = await userData(u.uid);
+    assert.deepStrictEqual([data.plan, data.planSource, data.planExpiresAt], ['free', undefined, undefined]);
+    await setGrant(u.uid, { plan: 'family', expiresat: farFuture() }); // administrator typo on the forger's account
+    assert.deepStrictEqual([await plan(u.uid), (await userData(u.uid)).planSource], ['free', 'none']); await expectAccess(u, false, 'forger');
   });
   await test('4 Protection', 'sign-in profile writes still work, including on a paid account', async () => {
     const u = await signUp('profile');
