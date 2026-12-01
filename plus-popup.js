@@ -21,6 +21,15 @@
     try { window.localStorage.setItem(key, value); } catch (e) { /* ignore */ }
   }
 
+  // A student opening a teacher's shared link (?activity=<id>, legacy ?la_share=, ?share=, ?shareId=) is
+  // never shown the Plus promo: it is aimed at teachers and parents, not at the student.
+  function isSharedStudentView() {
+    try {
+      var params = new URLSearchParams(window.location.search);
+      return ['activity', 'la_share', 'share', 'shareId'].some(function (name) { return params.has(name); });
+    } catch (e) { return false; }
+  }
+
   function isSuppressed() {
     var raw = safeGet(STORAGE_KEY);
     if (!raw) return false;
@@ -85,9 +94,20 @@
       if (!user) return false;
 
       var snap = await storeMod.getDoc(storeMod.doc(configMod.db, 'users', user.uid));
-      var plan = String((snap.exists() ? snap.data().plan : '') || '').trim().toLowerCase();
-      return plan === 'plus' || plan === 'family';
-    })(), 4000).then(function (result) {
+      var data = snap.exists() ? snap.data() : {};
+      var plan = String(data.plan || '').trim().toLowerCase();
+      var paid = plan === 'plus' || plan === 'family';
+      // A manual membership with a past end date is not a current member (mirrors firestore.rules).
+      var end = data.planExpiresAt;
+      if (paid && end !== undefined && end !== null) {
+        var endMs = typeof end.toMillis === 'function' ? end.toMillis() : NaN;
+        if (!(endMs > Date.now())) {
+          var after = String(data.planAfterExpiry || '').trim().toLowerCase();
+          paid = after === 'plus' || after === 'family';
+        }
+      }
+      return paid;
+    })(), 8000).then(function (result) {
       return result === true;
     });
   }
@@ -212,7 +232,7 @@
   });
 
   window.addEventListener('load', function () {
-    if (isSuppressed()) return;
+    if (isSuppressed() || isSharedStudentView()) return;
     window.setTimeout(function () {
       if (isSuppressed()) return; // re-check: state may have changed during the delay
       isPlusEntitled().then(function (entitled) {
