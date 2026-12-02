@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Printable Library — Literacy Arcade</title>
+<meta name="robots" content="noindex, nofollow" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./firebase-tool-gate.css" />
+<style>
+  /* ── Reset & Variables — same as game-library.html ── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --cream:    #FDFBF7;
+    --white:    #FFFFFF;
+    --ink:      #1A1A2E;
+    --ink-soft: #4A4A6A;
+    --teal:     #2EC4B6;
+    --teal-dk:  #1FA99C;
+    --coral:    #FF6B6B;
+    --coral-dk: #E85555;
+    --amber:    #FFB830;
+    --violet:   #7B5EA7;
+    --mint:     #D8F5F2;
+    --blush:    #FFF0EE;
+    --lavender: #EEE8F8;
+    --sand:     #FEF5E2;
+    --border:   #E8E4F0;
+    --radius:   16px;
+    --radius-sm:10px;
+    --shadow:   0 4px 24px rgba(26,26,46,.07);
+    --shadow-hover: 0 8px 40px rgba(26,26,46,.14);
+    --font-head: 'Nunito', sans-serif;
+    --font-body: 'Nunito', sans-serif;
+  }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: var(--font-body);
+    background: var(--cream);
+    color: var(--ink);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  body:has(dialog[open]) { overflow: hidden; }
+  a { color: inherit; text-decoration: none; }
+  :focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; border-radius: 4px; }
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+  .container { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+  /* ── Navigation — same as game-library.html ── */
+  .nav {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(253,251,247,.94);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .nav .container { max-width: none; padding-left: 28px; padding-right: 28px; }
+  .nav-logo {
+    display: flex; align-items: center; gap: 11px;
+    font-family: var(--font-head); font-size: 1.2rem; font-weight: 900;
+    letter-spacing: -.2px; color: var(--ink); white-space: nowrap;
+  }
+  .nav-logo-icon {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: block;
+    background-image: url("data:image/png;base64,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");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+  }
+  .nav-links { display: flex; align-items: center; gap: 4px; list-style: none; }
+  .nav-links a {
+    font-size: .88rem; font-weight: 700; color: var(--ink-soft);
+    padding: 8px 16px; border-radius: var(--radius-sm);
+    transition: background .18s, color .18s; display: inline-block; white-space: nowrap;
+  }
+  .nav-links a:hover { background: var(--mint); color: var(--teal-dk); }
+  .nav-links a.nav-active { background: var(--mint); color: var(--teal-dk); }
+  .nav-account {
+    background: var(--teal) !important; color: var(--white) !important;
+    padding: 9px 18px !important; border-radius: 100px !important;
+  }
+  .nav-account:hover { background: var(--teal-dk) !important; color: var(--white) !important; }
+  .nav-mobile-toggle {
+    display: none; align-items: center; justify-content: center; flex-direction: column;
+    gap: 5px; cursor: pointer; width: 44px; height: 44px; padding: 0; margin-right: -6px;
+    border-radius: 12px; flex-shrink: 0; touch-action: manipulation;
+    background: none; border: none;
+  }
+  .nav-mobile-toggle span { display: block; width: 24px; height: 2px; background: var(--ink); border-radius: 2px; }
+
+  /* One more nav link than the Game Library, so tighten link padding on mid-size desktops. */
+  @media (min-width: 1101px) and (max-width: 1300px) {
+    .nav-links { gap: 0; }
+    .nav-links a { padding-left: 9px; padding-right: 9px; }
+    .nav-links li:last-child { margin-left: 6px; }
+  }
+
+  /* site-standard mobile nav breakpoint — matches build-and-play.html's 1100px rule */
+  @media (max-width: 1100px) {
+    .nav-links { display: none; }
+    .nav-links.open {
+      display: flex; flex-direction: column; align-items: flex-start;
+      position: absolute; top: 62px; left: 0; right: 0;
+      background: var(--cream); border-bottom: 1px solid var(--border);
+      padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
+      gap: 4px; z-index: 99;
+    }
+    .nav-links.open a { display: flex; align-items: center; min-height: 44px; width: 100%; }
+    .nav-mobile-toggle { display: flex; }
+  }
+
+  /* ── Hero ── */
+  .hero {
+    padding: 34px 0 30px;
+    background: linear-gradient(160deg, #E8F9F8 0%, var(--cream) 58%, #F3EEFB 100%);
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+  }
+  .hero .container { max-width: 760px; }
+  .hero-title {
+    font-family: var(--font-head);
+    font-size: clamp(1.85rem, 3.8vw, 2.6rem);
+    font-weight: 900;
+    color: var(--ink);
+    line-height: 1.15;
+    letter-spacing: -.3px;
+  }
+  .hero-sub {
+    margin-top: 8px;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+    line-height: 1.5;
+  }
+
+  /* ── Search ── */
+  .search-box { position: relative; max-width: 620px; margin: 22px auto 0; }
+  .search-input {
+    width: 100%;
+    font-family: var(--font-body);
+    font-size: 1.02rem;
+    font-weight: 600;
+    color: var(--ink);
+    background: var(--white);
+    border: 2px solid var(--border);
+    border-radius: 100px;
+    padding: 16px 22px 16px 54px;
+    box-shadow: 0 10px 30px rgba(26,26,46,.07);
+    transition: border-color .18s, box-shadow .18s;
+  }
+  .search-input::placeholder { color: #8A88A3; }
+  .search-input:focus { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(46,196,182,.15), 0 10px 30px rgba(26,26,46,.07); outline: none; }
+  .search-input::-webkit-search-cancel-button { cursor: pointer; }
+  .search-icon {
+    position: absolute; left: 21px; top: 50%; transform: translateY(-50%);
+    color: var(--teal-dk); pointer-events: none; display: flex;
+  }
+  .search-icon svg { width: 19px; height: 19px; }
+
+  .quick-searches {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 6px; margin-top: 14px;
+  }
+  .quick-label { font-size: .8rem; font-weight: 800; color: var(--ink-soft); margin-right: 2px; }
+  .quick-chip {
+    font-family: var(--font-body);
+    font-size: .78rem;
+    font-weight: 800;
+    color: var(--ink-soft);
+    background: rgba(255,255,255,.72);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 5px 12px;
+    cursor: pointer;
+    transition: background .16s, border-color .16s, color .16s;
+  }
+  .quick-chip:hover { border-color: var(--teal); color: var(--teal-dk); background: var(--white); }
+  .quick-chip[aria-pressed="true"] { background: var(--mint); border-color: var(--teal); color: var(--teal-dk); }
+
+  /* ── Toolbar — compact filters ── */
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px 20px;
+    padding: 22px 0 6px;
+  }
+  .toolbar-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .field { display: flex; align-items: center; gap: 8px; }
+  .field-label { font-size: .8rem; font-weight: 800; color: var(--ink-soft); white-space: nowrap; }
+  .filter-select {
+    font-family: var(--font-body);
+    font-size: .88rem;
+    font-weight: 700;
+    color: var(--ink);
+    background-color: var(--white);
+    border: 1.5px solid var(--border);
+    border-radius: 100px;
+    padding: 8px 34px 8px 14px;
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%234A4A6A' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 13px center;
+    transition: border-color .16s;
+  }
+  .filter-select:hover { border-color: var(--teal); }
+  .filter-select:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 4px rgba(46,196,182,.15); }
+
+  .segmented {
+    display: inline-flex; padding: 3px; gap: 2px;
+    background: var(--white); border: 1.5px solid var(--border); border-radius: 100px;
+  }
+  .segmented button {
+    font-family: var(--font-body);
+    font-size: .84rem;
+    font-weight: 800;
+    color: var(--ink-soft);
+    background: transparent;
+    border: none;
+    border-radius: 100px;
+    padding: 5px 14px;
+    cursor: pointer;
+    transition: background .16s, color .16s;
+  }
+  .segmented button:hover { color: var(--teal-dk); }
+  .segmented button[aria-pressed="true"] { background: var(--mint); color: var(--teal-dk); }
+  .segmented button[data-access="plus"][aria-pressed="true"] { background: var(--lavender); color: var(--violet); }
+
+  .toolbar-status { display: flex; align-items: center; gap: 14px; font-size: .86rem; font-weight: 700; color: var(--ink-soft); }
+  .clear-btn {
+    font-family: var(--font-body); font-size: .84rem; font-weight: 900; color: var(--teal-dk);
+    background: none; border: none; cursor: pointer; padding: 4px 2px;
+  }
+  .clear-btn:hover { text-decoration: underline; }
+  .clear-btn[hidden] { display: none; }
+
+  /* ── Results ── */
+  .library-results { padding: 22px 0 64px; }
+  .gallery-hint { margin-bottom: 14px; font-size: .86rem; font-weight: 700; color: var(--ink-soft); }
+  .library-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 22px 18px;
+  }
+
+  /* Skill-area tints — existing palette tokens only. */
+  [data-skill="cvc"],
+  [data-skill="vowel-teams"]  { --stage: var(--mint); }
+  [data-skill="digraphs"],
+  [data-skill="r-controlled"] { --stage: var(--sand); }
+  [data-skill="heart-words"]  { --stage: var(--blush); }
+  [data-skill="blends"],
+  [data-skill="silent-e"]     { --stage: var(--lavender); }
+
+  /* ── Resource card: the Game Library card with a portrait "sheet of paper" stage.
+     Each card is one native <button>, so Enter and Space work by default. ── */
+  .resource-card {
+    position: relative;
+    display: flex; flex-direction: column;
+    width: 100%;
+    padding: 8px 8px 12px;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: linear-gradient(180deg, var(--stage, var(--mint)) 0, var(--white) 72%);
+    box-shadow: 0 2px 10px rgba(26,26,46,.06);
+    transition: transform .25s cubic-bezier(.22,1,.36,1), box-shadow .25s ease, border-color .25s ease;
+  }
+  .resource-card:hover,
+  .resource-card:focus-visible {
+    transform: translateY(-4px);
+    box-shadow: 0 16px 34px rgba(26,26,46,.12);
+    border-color: rgba(46,196,182,.45);
+  }
+  .resource-card:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; border-radius: 18px; }
+  .resource-card:active { transform: translateY(-1px) scale(.985); box-shadow: 0 6px 16px rgba(26,26,46,.1); }
+
+  .sheet-stage {
+    position: relative;
+    display: flex; justify-content: center;
+    padding: 30px 16px 0;
+    aspect-ratio: 1 / 1.22;
+    border-radius: 12px;
+    border: 3px solid var(--white);
+    background: var(--stage, var(--mint));
+    overflow: hidden;
+  }
+  /* The page peeks in from the bottom edge, which keeps cards short but the sheet legible. */
+  .sheet {
+    display: block; width: 100%; height: auto; align-self: flex-start;
+    aspect-ratio: 8.5 / 11;
+    background: var(--white);
+    border-radius: 4px;
+    box-shadow: 0 4px 16px rgba(26,26,46,.16);
+    object-fit: cover; object-position: top center;
+    transition: transform .4s cubic-bezier(.22,1,.36,1);
+  }
+  .resource-card:hover .sheet { transform: translateY(-5px) scale(1.02); }
+
+  .plan-tag {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: .6rem; font-weight: 900; letter-spacing: .06em; text-transform: uppercase;
+    padding: 2px 8px; border-radius: 100px;
+  }
+  .plan-tag svg { width: 9px; height: 9px; }
+  .plan-tag.free { background: rgba(255,255,255,.95); color: var(--teal-dk); box-shadow: 0 1px 4px rgba(26,26,46,.1); }
+  .plan-tag.plus { background: var(--violet); color: var(--white); }
+  .sample-tag {
+    display: inline-flex; align-items: center;
+    font-size: .6rem; font-weight: 900; letter-spacing: .06em; text-transform: uppercase;
+    padding: 2px 8px; border-radius: 100px;
+    background: var(--amber); color: var(--ink);
+  }
+  .sheet-stage .plan-tag { position: absolute; top: 7px; left: 7px; }
+  .sheet-stage .sample-tag { position: absolute; top: 7px; right: 7px; }
+
+  .resource-text { display: flex; flex-direction: column; flex: 1; padding: 10px 4px 0; }
+  .resource-title {
+    display: block;
+    font-family: var(--font-head);
+    font-size: .95rem;
+    font-weight: 900;
+    color: var(--ink);
+    line-height: 1.25;
+  }
+  .resource-subtitle {
+    display: block;
+    margin-top: 2px;
+    font-size: .82rem; font-weight: 800; color: var(--ink); line-height: 1.3;
+  }
+  .resource-skill {
+    display: block;
+    margin-top: 4px;
+    font-size: .78rem;
+    font-weight: 700;
+    color: var(--ink-soft);
+    line-height: 1.35;
+  }
+  .resource-type {
+    display: block;
+    margin-top: auto; padding-top: 8px;
+    font-size: .68rem; font-weight: 900; letter-spacing: .05em; text-transform: uppercase;
+    color: #6E6B89;
+  }
+
+  /* ── Empty state ── */
+  .empty-state { text-align: center; padding: 56px 20px 64px; color: var(--ink-soft); }
+  .empty-state[hidden] { display: none; }
+  .empty-state-icon { color: #C9C4D9; margin-bottom: 8px; }
+  .empty-state-icon svg { width: 40px; height: 40px; }
+  .empty-state-title { font-family: var(--font-head); font-size: 1.2rem; font-weight: 900; color: var(--ink); margin-bottom: 4px; }
+  .empty-state-sub { font-size: .95rem; max-width: 420px; margin: 0 auto 16px; }
+  .empty-state .clear-btn { font-size: .92rem; }
+
+  /* ── Preview window (layout only — no files behind it yet) ── */
+  .preview {
+    width: min(760px, calc(100vw - 28px));
+    max-height: calc(100dvh - 28px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    background: var(--cream);
+    color: var(--ink);
+    box-shadow: 0 30px 80px rgba(26,26,46,.35);
+    overflow: auto;
+  }
+  .preview::backdrop { background: rgba(26,26,46,.55); }
+  .preview-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .preview-stage {
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+    background: var(--stage, var(--mint));
+  }
+  .preview-stage .sheet { max-width: 370px; }
+  .preview-info { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 48px 26px 32px; }
+  .preview-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .preview-title { font-family: var(--font-head); font-size: 1.4rem; font-weight: 900; line-height: 1.2; }
+  .preview-desc { margin-top: 8px; font-size: .94rem; font-weight: 600; color: var(--ink-soft); line-height: 1.5; }
+  .preview-meta { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin-top: 14px; }
+  .preview-meta li {
+    font-size: .76rem; font-weight: 800; color: var(--ink-soft); line-height: 1.35;
+    background: var(--white); border: 1px solid var(--border); border-radius: 12px; padding: 4px 11px;
+  }
+  .preview-note {
+    width: 100%; margin-top: 16px; padding: 10px 14px;
+    background: var(--sand); border-radius: var(--radius-sm);
+    font-size: .8rem; font-weight: 700; line-height: 1.45;
+  }
+  /* Real worksheets get a wider window and a larger page, sized to fit the screen height. */
+  .preview.is-real { width: min(880px, calc(100vw - 28px)); }
+  .preview.is-real .preview-body { grid-template-columns: minmax(0, 1fr) minmax(0, 340px); }
+  .preview.is-real .preview-stage .sheet { max-width: min(510px, calc((100dvh - 62px) * 8.5 / 11)); }
+  .preview-subtitle { margin-top: 2px; font-size: 1.05rem; font-weight: 800; }
+  .preview-download:not(:disabled) { background: var(--teal); color: var(--white); cursor: pointer; }
+  .preview-download:not(:disabled):hover { background: var(--teal-dk); }
+  .preview-status { margin-top: 8px; font-size: .8rem; font-weight: 700; color: var(--ink-soft); text-align: center; line-height: 1.45; }
+  .preview-status:empty { display: none; }
+  .preview-status a { color: var(--violet); font-weight: 900; text-decoration: underline; }
+  /* The shared sign-in window uses its own stacking; keep it above the sticky header. */
+  .la-auth-gate { z-index: 1000; }
+  .preview-download {
+    width: 100%;
+    font-family: var(--font-body); font-size: .92rem; font-weight: 900;
+    padding: 12px 18px; border: none; border-radius: 100px;
+    background: var(--border); color: #6E6B89; cursor: not-allowed;
+  }
+  .preview-download-wrap { width: 100%; padding-top: 20px; }
+  .preview-close {
+    position: absolute; top: 8px; right: 8px; z-index: 1;
+    width: 40px; height: 40px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; border: none; color: var(--ink-soft); cursor: pointer;
+    transition: background .16s, color .16s;
+  }
+  .preview-close:hover { background: rgba(26,26,46,.07); color: var(--ink); }
+  .preview-close:focus-visible { outline: 3px solid var(--amber); outline-offset: 0; border-radius: 50%; }
+  .preview-close svg { width: 14px; height: 14px; }
+
+  @media (max-width: 768px) {
+    .hero { padding: 22px 0 18px; }
+    .hero-sub { font-size: .96rem; }
+    .search-box { margin-top: 16px; }
+    .search-input { padding: 13px 18px 13px 46px; font-size: 1rem; }
+    .search-icon { left: 17px; }
+    .quick-searches {
+      flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto;
+      margin: 12px -24px 0; padding: 2px 24px 4px; scrollbar-width: none;
+    }
+    .quick-searches::-webkit-scrollbar { display: none; }
+    .quick-chip, .quick-label { flex-shrink: 0; }
+    .toolbar { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 16px; }
+    .toolbar-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .field-label {
+      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+      overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+    }
+    .field.field-wide { grid-column: 1 / -1; }
+    .filter-select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+    .segmented { grid-column: 1 / -1; }
+    .segmented button { flex: 1; }
+    .toolbar-status { justify-content: space-between; }
+  }
+  @media (max-width: 640px) {
+    .preview-body,
+    .preview.is-real .preview-body { grid-template-columns: 1fr; }
+    .preview-stage { padding: 52px 16px 16px; }
+    .preview-stage .sheet { max-width: 270px; }
+    .preview.is-real .preview-stage { padding: 52px 8px 8px; }
+    .preview.is-real .preview-stage .sheet { max-width: 100%; }
+    .preview-info { padding: 18px 20px 22px; }
+  }
+  @media (max-width: 520px) {
+    .library-grid { grid-template-columns: 1fr 1fr; gap: 16px 12px; }
+    .resource-card { padding: 6px 6px 10px; border-radius: 16px; }
+    .resource-title { font-size: .88rem; }
+    .resource-text { padding: 8px 2px 0; }
+    .sheet-stage { padding: 30px 9px 0; aspect-ratio: 1 / 1.34; }
+    .sheet-stage .plan-tag { left: 5px; }
+    .sheet-stage .sample-tag { right: 5px; }
+  }
+
+  /* ── Footer — same as game-library.html ── */
+  .footer { background: var(--ink); color: rgba(255,255,255,.72); padding: 34px 0 18px; box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+  .footer-inner { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 28px; padding-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,.12); }
+  .footer-inner > * { min-width: 0; }
+  .footer-brand .nav-logo { color: var(--white); }
+  .footer-desc { margin-top: 8px; font-size: .9rem; max-width: 340px; line-height: 1.45; }
+  .footer-col-title { font-family: var(--font-head); font-weight: 800; color: var(--white); font-size: .95rem; margin-bottom: 8px; }
+  .footer-links { list-style: none; display: flex; flex-direction: column; gap: 2px; }
+  .footer-links a { color: inherit; font-size: .9rem; display: inline-flex; align-items: center; min-height: 32px; }
+  .footer-links a:hover { color: var(--teal); }
+  .footer-bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-top: 14px; font-size: .82rem; min-width: 0; }
+  .footer-bottom > * { min-width: 0; max-width: 100%; }
+
+  @media (max-width: 768px) {
+    .footer-inner { grid-template-columns: 1fr; gap: 28px; }
+    .footer-links { gap: 4px; }
+    .footer-links a { min-height: 44px; }
+    .footer-bottom { flex-direction: column; align-items: center; text-align: center; }
+    .footer-brand .nav-logo { justify-content: center; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .resource-card, .sheet { transition: none; }
+  }
+</style>
+</head>
+<body data-tool-id="printable-library" data-tool-name="Printable Library">
+
+
+  <header>
+    <nav class="nav">
+      <div class="container nav-inner">
+        <a href="index.html" class="nav-logo">
+          <div class="nav-logo-icon" role="img" aria-label="Literacy Arcade logo"></div>
+          Literacy Arcade
+        </a>
+        <ul class="nav-links" id="navLinks">
+          <li><a href="shop.html">Shop</a></li>
+          <li><a href="plus-subscriptions.html">Plus Plans</a></li>
+          <li><a href="assessments.html">Assessments</a></li>
+          <li><a href="fluency.html">Fluency</a></li>
+          <li><a href="build-and-play.html">Build &amp; Play</a></li>
+          <li><a href="printable-library.html" class="nav-active" aria-current="page">Printables</a></li>
+          <li><a href="teacher-login.html" class="nav-account">Dashboard / Log in</a></li>
+        </ul>
+        <button type="button" class="nav-mobile-toggle" id="mobileToggle" aria-label="Menu" aria-expanded="false" aria-controls="navLinks">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="libraryTitle">
+      <div class="container">
+        <h1 class="hero-title" id="libraryTitle">Find Your Next Literacy Printable</h1>
+        <p class="hero-sub">Browse reading and spelling worksheets by skill, activity type, and season.</p>
+
+        <div class="search-box" role="search">
+          <span class="search-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20.5" y1="20.5" x2="16.2" y2="16.2"/></svg>
+          </span>
+          <label for="librarySearch" class="visually-hidden">Search printables by skill, spelling pattern, title, activity type, or theme</label>
+          <input type="search" id="librarySearch" class="search-input"
+            placeholder="Search skills, patterns, or themes" autocomplete="off">
+        </div>
+
+        <div class="quick-searches" id="quickSearches" aria-label="Suggested searches">
+          <span class="quick-label">Suggested searches:</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <div class="toolbar" aria-label="Filter printables">
+        <div class="toolbar-filters">
+          <div class="field">
+            <label class="field-label" for="skillFilter">Skill</label>
+            <select id="skillFilter" class="filter-select">
+              <option value="all">All skills</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="typeFilter">Type</label>
+            <select id="typeFilter" class="filter-select">
+              <option value="all">All types</option>
+            </select>
+          </div>
+          <div class="field field-wide">
+            <label class="field-label" for="themeFilter">Theme</label>
+            <select id="themeFilter" class="filter-select">
+              <option value="all">All seasonal themes</option>
+            </select>
+          </div>
+          <div class="segmented" role="group" aria-label="Access" id="accessFilter">
+            <button type="button" data-access="all" aria-pressed="true">All</button>
+            <button type="button" data-access="free" aria-pressed="false">Free</button>
+            <button type="button" data-access="plus" aria-pressed="false">Plus</button>
+          </div>
+        </div>
+        <div class="toolbar-status">
+          <span id="resultCount" aria-live="polite"></span>
+          <button type="button" class="clear-btn" id="clearFilters" hidden>Clear filters</button>
+        </div>
+      </div>
+
+      <div class="library-results" id="libraryResults"></div>
+
+      <div class="empty-state" id="emptyState" hidden>
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20.5" y1="20.5" x2="16.2" y2="16.2"/></svg>
+        </div>
+        <div class="empty-state-title">No printables match yet</div>
+        <p class="empty-state-sub">Try a different skill or theme, or widen your filters.</p>
+        <button type="button" class="clear-btn" id="emptyClear">Clear search and filters</button>
+      </div>
+    </div>
+  </main>
+
+  <dialog class="preview" id="previewDialog" aria-labelledby="previewTitle">
+    <button type="button" class="preview-close" id="previewClose" aria-label="Close preview">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
+    </button>
+    <div id="previewContent"></div>
+  </dialog>
+
+  <footer class="footer" aria-label="Site footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <a href="index.html" class="nav-logo">
+            <div class="nav-logo-icon" role="img" aria-label="Literacy Arcade logo"></div>
+            Literacy Arcade
+          </a>
+          <p class="footer-desc">Science of Reading–aligned tools for teachers, tutors, interventionists, and homeschool families.</p>
+        </div>
+        <div>
+          <div class="footer-col-title">Explore</div>
+          <ul class="footer-links">
+            <li><a href="shop.html">Shop</a></li>
+            <li><a href="plus-subscriptions.html">Plus Plans</a></li>
+            <li><a href="assessments.html">Assessments</a></li>
+            <li><a href="fluency.html">Fluency</a></li>
+            <li><a href="build-and-play.html">Build &amp; Play</a></li>
+            <li><a href="teacher-dashboard.html">My Dashboard</a></li>
+          </ul>
+        </div>
+        <div>
+          <div class="footer-col-title">Support</div>
+          <ul class="footer-links">
+            <li><a href="privacy-policy.html">Privacy Policy</a></li>
+            <li><a href="student-privacy.html">Student Privacy</a></li>
+            <li><a href="terms-of-use.html">Terms of Use</a></li>
+            <li><a href="refund-policy.html">Billing &amp; Refunds</a></li>
+            <li><a href="mailto:hello@literacyarcade.com">Contact</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p>© 2026 Literacy Arcade.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="printable-library-data.js"></script>
+  <script>
+  loadPrintableCatalog().then((catalogLoaded) => {
+    // ── Mobile nav toggle ──
+    const toggle = document.getElementById('mobileToggle');
+    const navLinks = document.getElementById('navLinks');
+    toggle.addEventListener('click', () => {
+      const open = navLinks.classList.toggle('open');
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    const ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+    const QUICK_SEARCHES = ['christmas', 'color-by-code', 'short vowel', 'digraph', 'silent e', 'heart words'];
+
+    const state = { search: '', skillArea: 'all', type: 'all', theme: 'all', access: 'all' };
+
+    const searchInput = document.getElementById('librarySearch');
+    const accessFilter = document.getElementById('accessFilter');
+    const quickSearches = document.getElementById('quickSearches');
+    const results = document.getElementById('libraryResults');
+    const emptyState = document.getElementById('emptyState');
+    const resultCount = document.getElementById('resultCount');
+    const clearFilters = document.getElementById('clearFilters');
+    const previewDialog = document.getElementById('previewDialog');
+    const previewContent = document.getElementById('previewContent');
+
+    const labelFor = (list, id) => list.find((item) => item.id === id)?.label || '';
+    // A field such as `theme` may hold one id or a list of ids.
+    const idsOf = (value) => [].concat(value);
+    const themeLabel = (resource) =>
+      idsOf(resource.theme).map((id) => labelFor(PRINTABLE_LIBRARY_THEMES, id)).join(' / ');
+
+    // ── Build filter options from data. Options with no resources yet are left out. ──
+    const SELECT_FILTERS = [
+      { key: 'skillArea', element: document.getElementById('skillFilter'), options: PRINTABLE_LIBRARY_SKILLS },
+      { key: 'type', element: document.getElementById('typeFilter'), options: PRINTABLE_LIBRARY_TYPES },
+      { key: 'theme', element: document.getElementById('themeFilter'), options: PRINTABLE_LIBRARY_THEMES },
+    ];
+    SELECT_FILTERS.forEach(({ key, element, options }) => {
+      options
+        .filter((option) => PRINTABLE_LIBRARY_RESOURCES.some((r) => idsOf(r[key]).includes(option.id)))
+        .forEach((option) => element.add(new Option(option.label, option.id)));
+      // Browsers can restore a previous choice on back/refresh; start in sync with `state`.
+      element.value = 'all';
+      element.addEventListener('change', () => { state[key] = element.value; render(); });
+    });
+    searchInput.value = '';
+
+    QUICK_SEARCHES.forEach((term) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'quick-chip';
+      chip.dataset.term = term;
+      chip.setAttribute('aria-pressed', 'false');
+      chip.textContent = term;
+      quickSearches.appendChild(chip);
+    });
+
+    // ── Search: hyphens and spaces are interchangeable ("color by code" = "Color-by-Code"). ──
+    const normalize = (text) => String(text).toLowerCase().replace(/[-\s]+/g, ' ').trim();
+
+    function matchesSearch(resource, term) {
+      const query = normalize(term);
+      if (!query) return true;
+      const haystack = normalize([
+        resource.title,
+        resource.subtitle || '',
+        resource.skill,
+        labelFor(PRINTABLE_LIBRARY_SKILLS, resource.skillArea),
+        labelFor(PRINTABLE_LIBRARY_TYPES, resource.type),
+        resource.theme === 'none' ? '' : themeLabel(resource),
+        ...(resource.searchTerms || []),
+      ].join(' '));
+      // Every typed word must start some word ("christmas digraph"). Matching from the start of a
+      // word keeps short patterns precise: "ow" does not match "vowel".
+      const words = haystack.split(' ');
+      return query.split(' ').every((part) => words.some((word) => word.startsWith(part)));
+    }
+
+    // ── Placeholder worksheet art, used when a resource has no thumbnail image yet ──
+    function placeholderSheet(resource) {
+      const words = (resource.sampleWords || []).map(escapeHtml);
+      const word = (i) => words.length ? words[i % words.length] : 'word';
+      const text = (x, y, content, size = 9, extra = '') =>
+        `<text x="${x}" y="${y}" font-size="${size}" font-weight="800" text-anchor="middle" fill="#1A1A2E" ${extra}>${content}</text>`;
+      const line = (x1, y1, x2, y2, extra = '') =>
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#8A88A3" stroke-width="1" ${extra}/>`;
+      const box = (x, y, w, h, extra = 'fill="none"') =>
+        `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" stroke="#1A1A2E" stroke-width="1" ${extra}/>`;
+
+      let body = '';
+      if (resource.type === 'color-by-code') {
+        // Code key, then a sectioned Christmas tree (or a plain grid for other themes).
+        ['#FF6B6B', '#2EC4B6', '#FFB830'].forEach((color, i) => {
+          body += `<circle cx="${40 + i * 45}" cy="52" r="6" fill="${color}"/>` + line(49 + i * 45, 55, 69 + i * 45, 55);
+        });
+        if (idsOf(resource.theme).includes('christmas')) {
+          body += '<g fill="none" stroke="#1A1A2E" stroke-width="1.2" stroke-linejoin="round">' +
+            '<path d="M85 66l3 7 7 .6-5.4 4.6 1.8 7-6.4-3.8-6.4 3.8 1.8-7L75 73.6l7-.6z"/>' +
+            '<path d="M85 83L113 117H57z"/><path d="M68 117L44 149h82l-24-32"/><path d="M57 149L28 185h114l-29-36"/>' +
+            '<path d="M85 117v32M85 149v36"/><path d="M75 185v14h20v-14"/></g>';
+          body += text(85, 108, word(0)) + text(68, 140, word(1)) + text(102, 140, word(2)) +
+            text(60, 173, word(3)) + text(110, 173, word(4)) + text(85, 196, word(5), 7);
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const x = 22 + (i % 2) * 64, y = 70 + Math.floor(i / 2) * 44;
+            body += box(x, y, 62, 42) + text(x + 31, y + 25, word(i));
+          }
+        }
+      } else if (resource.type === 'word-sort') {
+        for (let i = 0; i < 3; i++) body += box(15 + i * 48, 48, 44, 106) + line(15 + i * 48, 66, 59 + i * 48, 66);
+        for (let i = 0; i < 6; i++) {
+          const x = 15 + (i % 3) * 48, y = 162 + Math.floor(i / 3) * 21;
+          body += box(x, y, 44, 17, 'fill="none" stroke-dasharray="3 2"') + text(x + 22, y + 12, word(i), 8);
+        }
+      } else if (resource.type === 'trace-write') {
+        for (let i = 0; i < 4; i++) {
+          const y = 66 + i * 38;
+          body += line(15, y - 17, 155, y - 17) + line(15, y - 8, 155, y - 8, 'stroke-dasharray="3 3"') + line(15, y + 2, 155, y + 2);
+          body += text(42, y, word(i), 19, 'style="fill:none;stroke:#4A4A6A;stroke-width:.7;stroke-dasharray:2 1.4"');
+        }
+      } else if (resource.type === 'read-match') {
+        for (let i = 0; i < 5; i++) {
+          const y = 48 + i * 31;
+          body += box(17, y, 48, 24) + text(41, y + 15, word(i)) +
+            `<circle cx="73" cy="${y + 12}" r="2" fill="#1A1A2E"/><circle cx="98" cy="${y + 12}" r="2" fill="#1A1A2E"/>` +
+            box(106, y, 48, 24, 'fill="none" stroke-dasharray="3 2"');
+        }
+      } else if (resource.type === 'roll-read') {
+        for (let col = 0; col < 4; col++) {
+          const x = 15 + col * 35;
+          body += box(x, 48, 35, 28, 'fill="#EEE8F8"') + box(x + 9, 53, 17, 17, 'fill="#fff"') +
+            `<circle cx="${x + 17.5}" cy="61.5" r="2" fill="#1A1A2E"/>`;
+          for (let row = 0; row < 4; row++) {
+            body += box(x, 76 + row * 30, 35, 30) + text(x + 17.5, 94 + row * 30, word(row + col), 8);
+          }
+        }
+      }
+
+      const heading = escapeHtml(labelFor(PRINTABLE_LIBRARY_TYPES, resource.type));
+      return `<svg class="sheet" viewBox="0 0 170 220" xmlns="http://www.w3.org/2000/svg" font-family="Nunito, sans-serif" aria-hidden="true">` +
+        `<rect width="170" height="220" fill="#fff"/>` +
+        text(15, 15, 'Literacy Arcade', 7, 'style="text-anchor:start;fill:#1FA99C"') +
+        text(111, 15, 'Name', 6, 'style="text-anchor:start;fill:#4A4A6A"') + line(131, 15, 155, 15) +
+        text(85, 33, heading, 11) +
+        body +
+        text(85, 106, 'SAMPLE', 32, 'style="fill:#FF6B6B;opacity:.16" letter-spacing="3" transform="rotate(-35 85 106)"') +
+        line(15, 206, 155, 206, 'style="stroke:#E8E4F0"') +
+        text(85, 214, 'literacyarcade.com', 6.5, 'style="fill:#4A4A6A"') +
+        `</svg>`;
+    }
+
+    function sheetMarkup(resource, { large = false } = {}) {
+      const image = large ? resource.preview || resource.thumbnail : resource.thumbnail;
+      if (!image) return placeholderSheet(resource);
+      // The card button already has a spoken label; only the large preview needs alt text.
+      const alt = large ? escapeHtml(`Worksheet preview: ${resource.title}. ${resource.subtitle || ''}`) : '';
+      return `<img class="sheet" src="${escapeHtml(image)}" alt="${alt}" width="850" height="1100" decoding="async">`;
+    }
+
+    const planTag = (resource) => resource.plan === 'plus'
+      ? `<span class="plan-tag plus">${ICON_LOCK}Plus</span>`
+      : '<span class="plan-tag free">Free</span>';
+
+    function cardMarkup(resource) {
+      const type = labelFor(PRINTABLE_LIBRARY_TYPES, resource.type);
+      const access = resource.plan === 'plus' ? 'Plus' : 'Free';
+      const label = `${resource.title}.${resource.subtitle ? ` ${resource.subtitle}.` : ''} ${resource.skill}. ${type}. ${access} printable.${resource.isSample ? ' Sample placeholder.' : ''} Preview.`;
+      return `
+        <button type="button" class="resource-card" data-id="${escapeHtml(resource.id)}" data-skill="${escapeHtml(resource.skillArea)}" aria-haspopup="dialog" aria-label="${escapeHtml(label)}">
+          <span class="sheet-stage" aria-hidden="true">
+            ${sheetMarkup(resource)}
+            ${planTag(resource)}
+            ${resource.isSample ? '<span class="sample-tag">Sample</span>' : ''}
+          </span>
+          <span class="resource-text">
+            <span class="resource-title">${escapeHtml(resource.title)}</span>
+            ${resource.subtitle ? `<span class="resource-subtitle">${escapeHtml(resource.subtitle)}</span>` : ''}
+            <span class="resource-skill">${escapeHtml(resource.skill)}</span>
+            <span class="resource-type">${escapeHtml(type)}</span>
+          </span>
+        </button>`;
+    }
+
+    // Samples have no file. Free and Plus printables share one button and one sign-in step.
+    const canDownload = (resource) => !resource.isSample;
+    const ACCESS_NOTES = {
+      free: 'Free with a Literacy Arcade account.',
+      plus: 'Included with Plus and Plus Family plans.',
+    };
+    let signedIn = false; // Known only after a sign-in check during this visit.
+
+    function openPreview(resource) {
+      const accessNote = resource.isSample
+        ? 'Sample only — no download.'
+        : signedIn && resource.plan === 'free' ? '' : ACCESS_NOTES[resource.plan];
+      const chips = [
+        resource.skillDetail || resource.skill,
+        labelFor(PRINTABLE_LIBRARY_TYPES, resource.type),
+        resource.theme === 'none' ? '' : themeLabel(resource),
+      ].filter(Boolean);
+      // Free needs no badge here; Plus and sample placeholders stay marked.
+      const tags = [
+        resource.plan === 'plus' ? planTag(resource) : '',
+        resource.isSample ? '<span class="sample-tag">Sample placeholder</span>' : '',
+      ].join('');
+      previewContent.innerHTML = `
+        <div class="preview-body" data-skill="${escapeHtml(resource.skillArea)}">
+          <div class="preview-stage">${sheetMarkup(resource, { large: true })}</div>
+          <div class="preview-info">
+            ${tags ? `<div class="preview-tags">${tags}</div>` : ''}
+            <h2 class="preview-title" id="previewTitle">${escapeHtml(resource.title)}</h2>
+            ${resource.subtitle ? `<p class="preview-subtitle">${escapeHtml(resource.subtitle)}</p>` : ''}
+            <p class="preview-desc">${escapeHtml(resource.description || '')}</p>
+            <ul class="preview-meta" aria-label="Worksheet details">
+              ${chips.map((chip) => `<li>${escapeHtml(chip)}</li>`).join('')}
+            </ul>
+            ${resource.isSample ? '<p class="preview-note">This is not a finished worksheet. The real page preview will appear here, and every finished PDF will carry Literacy Arcade branding and literacyarcade.com.</p>' : ''}
+            <div class="preview-download-wrap">
+              <button type="button" class="preview-download" ${canDownload(resource) ? `data-download="${escapeHtml(resource.id)}"` : 'disabled'}>Download PDF</button>
+              <p class="preview-status" id="downloadStatus" role="status">${escapeHtml(accessNote)}</p>
+            </div>
+          </div>
+        </div>`;
+      previewDialog.classList.toggle('is-real', !resource.isSample);
+      previewDialog.showModal();
+      previewDialog.scrollTop = 0;
+    }
+
+    let awaitingSignIn = false;
+
+    function setDownloadStatus(message) {
+      const status = document.getElementById('downloadStatus');
+      if (status) status.textContent = message;
+    }
+
+    // ── Download: sign-in first, using the site's existing sign-in window. ──
+    // This check is only the user experience. The getPrintableDownload Cloud Function enforces
+    // sign-in and plan before returning a PDF; no PDF path or URL exists anywhere in this page.
+    async function startDownload(resource, button) {
+      button.disabled = true;
+      setDownloadStatus('Checking your sign-in…');
+      try {
+        // Loaded only on demand, so browsing and previewing never start Firebase.
+        if (!window.LiteracyArcadeToolAccess) await import('./firebase-tool-gate.js');
+      } catch (error) {
+        console.error(error);
+        button.disabled = false;
+        setDownloadStatus('Sign-in could not load. Check your connection and try again.');
+        return;
+      }
+
+      // The sign-in window cannot sit above a modal dialog, so close the preview meanwhile.
+      // The address keeps the printable id so an emailed sign-in link returns to this preview.
+      history.replaceState(null, '', withPrintableParam(resource.id));
+      awaitingSignIn = true;
+      previewDialog.close();
+      const user = await window.LiteracyArcadeToolAccess.requireSignIn();
+      awaitingSignIn = false;
+      signedIn = Boolean(user);
+      openPreview(resource);
+      if (user) await deliverPrintable(resource);
+    }
+
+    async function deliverPrintable(resource) {
+      // The preview was just redrawn; hold this one button and message even if it changes again.
+      const button = previewContent.querySelector('.preview-download');
+      const status = document.getElementById('downloadStatus');
+      button.disabled = true;
+      status.textContent = 'Preparing your PDF…';
+      let helpers;
+      try {
+        helpers = await import('./printable-download.js');
+        await helpers.downloadPrintable(resource.id);
+        status.textContent = 'Your download has started.';
+      } catch (error) {
+        console.warn('Printable download failed.', error?.code || error);
+        status.textContent = helpers
+          ? helpers.downloadErrorMessage(error)
+          : 'We could not download this PDF. Please try again.';
+        if (error?.code === 'functions/permission-denied') {
+          const link = document.createElement('a');
+          link.href = 'plus-subscriptions.html';
+          link.textContent = 'See Plus plans';
+          status.append(' ', link);
+        }
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    function withPrintableParam(id) {
+      const url = new URL(window.location.href);
+      if (id) url.searchParams.set('printable', id);
+      else url.searchParams.delete('printable');
+      return `${url.pathname}${url.search}`;
+    }
+
+    function isFiltered() {
+      return Boolean(state.search) || state.access !== 'all' || SELECT_FILTERS.some(({ key }) => state[key] !== 'all');
+    }
+
+    function render() {
+      const filtered = PRINTABLE_LIBRARY_RESOURCES.filter((r) =>
+        SELECT_FILTERS.every(({ key }) => state[key] === 'all' || idsOf(r[key]).includes(state[key])) &&
+        (state.access === 'all' || r.plan === state.access) &&
+        matchesSearch(r, state.search)
+      );
+
+      results.hidden = filtered.length === 0;
+      results.innerHTML = filtered.length
+        ? `<h2 class="visually-hidden">Printables</h2><p class="gallery-hint">Select a printable to preview it.</p><div class="library-grid">${filtered.map(cardMarkup).join('')}</div>`
+        : '';
+
+      const total = PRINTABLE_LIBRARY_RESOURCES.length;
+      emptyState.hidden = filtered.length !== 0;
+      resultCount.textContent = isFiltered()
+        ? `${filtered.length} of ${total} printables`
+        : `${total} printables`;
+      clearFilters.hidden = !isFiltered();
+
+      quickSearches.querySelectorAll('.quick-chip').forEach((chip) => {
+        chip.setAttribute('aria-pressed', chip.dataset.term === state.search ? 'true' : 'false');
+      });
+    }
+
+    function setAccess(value) {
+      state.access = value;
+      accessFilter.querySelectorAll('button').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.access === value ? 'true' : 'false');
+      });
+    }
+
+    function resetAll() {
+      state.search = '';
+      searchInput.value = '';
+      SELECT_FILTERS.forEach(({ key, element }) => { state[key] = 'all'; element.value = 'all'; });
+      setAccess('all');
+      render();
+    }
+
+    searchInput.addEventListener('input', () => {
+      state.search = searchInput.value.trim().toLowerCase();
+      render();
+    });
+    accessFilter.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-access]');
+      if (!btn) return;
+      setAccess(btn.dataset.access);
+      render();
+    });
+    quickSearches.addEventListener('click', (e) => {
+      const chip = e.target.closest('.quick-chip');
+      if (!chip) return;
+      const term = chip.dataset.term === state.search ? '' : chip.dataset.term;
+      searchInput.value = term;
+      state.search = term;
+      render();
+    });
+    clearFilters.addEventListener('click', resetAll);
+    document.getElementById('emptyClear').addEventListener('click', () => { resetAll(); searchInput.focus(); });
+
+    results.addEventListener('click', (e) => {
+      const card = e.target.closest('.resource-card');
+      if (!card) return;
+      const resource = PRINTABLE_LIBRARY_RESOURCES.find((r) => r.id === card.dataset.id);
+      if (resource) openPreview(resource);
+    });
+    previewContent.addEventListener('click', (e) => {
+      const button = e.target.closest('button[data-download]');
+      if (!button) return;
+      const resource = PRINTABLE_LIBRARY_RESOURCES.find((r) => r.id === button.dataset.download);
+      if (resource && canDownload(resource)) startDownload(resource, button);
+    });
+    document.getElementById('previewClose').addEventListener('click', () => previewDialog.close());
+    // A click on the backdrop lands on the <dialog> element itself.
+    previewDialog.addEventListener('click', (e) => { if (e.target === previewDialog) previewDialog.close(); });
+
+    // Once the visitor closes a preview, drop the id so a refresh does not reopen it.
+    previewDialog.addEventListener('close', () => {
+      if (!awaitingSignIn && !previewDialog.open) history.replaceState(null, '', withPrintableParam(''));
+    });
+
+    render();
+    if (!catalogLoaded) {
+      resultCount.textContent = 'The library could not be loaded. Please refresh the page or try again in a moment.';
+      emptyState.hidden = true;
+    } else if (!PRINTABLE_LIBRARY_RESOURCES.length) {
+      resultCount.textContent = 'New printables are coming soon.';
+      emptyState.hidden = true;
+    }
+
+    // Reopen a preview when returning from sign-in (?printable=<id>).
+    const requestedId = new URLSearchParams(window.location.search).get('printable');
+    const requested = PRINTABLE_LIBRARY_RESOURCES.find((r) => r.id === requestedId);
+    if (requested) openPreview(requested);
+  });
+  </script>
+</body>
+</html>
