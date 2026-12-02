@@ -1,0 +1,300 @@
+// Exercises the getPrintableDownload callable against in-memory Firestore and Storage fakes (no network).
+// Run with: node functions/printable-download.test.js
+// This checks the function's logic. Real transactions, security rules, authentication and the real
+// bucket are covered by: bash tests/e2e/run.sh printables
+const assert = require('assert');
+const Module = require('module');
+
+// ---- fake Firestore: documents by path; a lock makes transactions run one at a time ----
+const docs = new Map();
+const writes = [];
+let autoId = 0;
+let lock = Promise.resolve();
+const SERVER_TIME = { __serverTime: true };
+const snap = (path) => ({ exists: docs.has(path), data: () => docs.get(path), id: path.split('/').pop() });
+const ref = (path) => ({ path, get: async () => snap(path) });
+const fakeDb = {
+  collection: (name) => ({
+    doc: (id) => ref(`${name}/${id ?? `auto${(autoId += 1)}`}`),
+  }),
+  async runTransaction(fn) {
+    const run = lock.then(async () => {
+      const pending = [];
+      const result = await fn({
+        get: async (r) => snap(r.path),
+        set: (r, data) => pending.push(() => { docs.set(r.path, data); writes.push(r.path); }),
+        create: (r, data) => pending.push(() => { assert(!docs.has(r.path), 'create over an existing document'); docs.set(r.path, data); writes.push(r.path); }),
+        update: () => assert.fail('no updates expected'),
+        delete: () => assert.fail('no deletes expected'),
+      });
+      pending.forEach((w) => w());
+      return result;
+    });
+    lock = run.catch(() => {});
+    return run;
+  },
+  batch: () => assert.fail('no batches expected'),
+};
+const FieldValue = { serverTimestamp: () => SERVER_TIME, delete: () => null };
+const Timestamp = { fromMillis: (ms) => ({ __ts: ms }) };
+
+// ---- fake Storage ----
+const objects = new Map();
+const tokens = new Map();
+const storageTouched = [];
+const fakeBucket = {
+  file(path) {
+    storageTouched.push(path);
+    return {
+      exists: async () => [objects.has(path)],
+      getMetadata: async () => [{ size: String(objects.get(path).length), metadata: tokens.get(path) }],
+      download: async (options) => [options ? objects.get(path).subarray(options.start, options.end + 1) : objects.get(path)],
+      getSignedUrl: () => assert.fail('no download URL may be created'),
+      makePublic: () => assert.fail('files must stay private'),
+    };
+  },
+};
+let bucketNameRequested = null;
+
+// ---- load the real index.js with the Firebase modules stubbed ----
+class HttpsError extends Error { constructor(code, message, details) { super(message); this.code = code; this.details = details; } }
+const registeredOptions = new Map();
+const logs = [];
+const stubs = {
+  'firebase-admin': {
+    initializeApp() {},
+    firestore: Object.assign(() => fakeDb, { FieldValue, Timestamp }),
+    storage: () => ({ bucket: (name) => { bucketNameRequested = name; return fakeBucket; } }),
+  },
+  'firebase-functions': { logger: { info() {}, warn() {}, error: (m, d) => logs.push([m, d]) } },
+  'firebase-functions/v2/https': {
+    onCall: (optionsOrHandler, handler) => {
+      if (!handler) return optionsOrHandler;
+      registeredOptions.set(handler, optionsOrHandler);
+      return handler;
+    },
+    HttpsError,
+  },
+  'firebase-functions/v2/firestore': { onDocumentWritten: (_p, fn) => fn, onDocumentDeleted: (_p, fn) => fn },
+  'firebase-admin/firestore': { FieldValue, Timestamp },
+  'firebase-functions/v2/scheduler': { onSchedule: (_schedule, fn) => fn },
+};
+const origLoad = Module._load;
+Module._load = function (request, ...rest) { return stubs[request] || origLoad.call(this, request, ...rest); };
+const fns = require('./index.js');
+const pd = require('./printable-download.js');
+Module._load = origLoad;
+
+// The real handler built with a controllable clock, to test day changes.
+let clock = Date.parse('2026-12-02T18:00:00Z'); // noon in Chicago
+const timed = pd.createPrintableDownloadHandler({
+  db: fakeDb, getBucket: () => fakeBucket, HttpsError, logger: stubs['firebase-functions'].logger, FieldValue, Timestamp, now: () => clock,
+});
+
+const auth = (uid, provider = 'google.com') => ({ uid, token: { firebase: { sign_in_provider: provider } } });
+const call = (who, data) => fns.getPrintableDownload({ auth: who ? auth(who) : null, data });
+const callTimed = (who, data) => timed({ auth: auth(who), data });
+const rejects = async (promise, code) => {
+  try { await promise; } catch (error) { assert.strictEqual(error.code, code, `${error.code}: ${error.message}`); return error; }
+  return assert.fail('expected ' + code);
+};
+const records = () => [...docs].filter(([k]) => k.startsWith('printableDownloads/')).map(([, v]) => v);
+const counterFor = (uid) => [...docs].filter(([k]) => k.startsWith(`printableDownloadCounters/${uid}_`)).map(([, v]) => v);
+const ok = async (who, id) => { const r = await call(who, { id }); assert.strictEqual(r.contentType, 'application/pdf'); return r; };
+
+const freePdf = Buffer.from('%PDF-1.7 free worksheet');
+const plusPdf = Buffer.from('%PDF-1.7 plus worksheet');
+let passed = 0;
+const test = async (name, fn) => {
+  docs.clear(); writes.length = 0; storageTouched.length = 0; logs.length = 0; objects.clear(); tokens.clear(); clock = Date.parse('2026-12-02T18:00:00Z');
+  docs.set('users/free', { plan: 'free', activitiesCreated: 5, assessmentUses: 5 });
+  docs.set('users/plus', { plan: 'plus', planSource: 'stripe', activitiesCreated: 2 });
+  docs.set('users/family', { plan: 'family', planSource: 'manual' });
+  docs.set('printables/winter-ow', { access: 'free', published: true });
+  docs.set('printables/silent-e', { access: 'plus', published: true });
+  objects.set('printables/winter-ow.pdf', freePdf);
+  objects.set('printables/silent-e.pdf', plusPdf);
+  await fn();
+  passed += 1;
+  console.log('  ok  ' + name);
+};
+
+(async () => {
+  console.log('Basics');
+  await test('is registered with an instance limit, its own service account, and reads the project bucket', async () => {
+    assert.deepStrictEqual(registeredOptions.get(fns.getPrintableDownload), { maxInstances: 10, concurrency: 10, serviceAccount: 'printable-downloader@literacy-arcade.iam.gserviceaccount.com' });
+    await ok('free', 'winter-ow');
+    assert.strictEqual(bucketNameRequested, 'literacy-arcade-private-printables');
+  });
+  await test('signed-out and anonymous callers are refused before anything is read', async () => {
+    await rejects(call(null, { id: 'winter-ow' }), 'unauthenticated');
+    await rejects(fns.getPrintableDownload({ auth: auth('anon', 'anonymous'), data: { id: 'winter-ow' } }), 'unauthenticated');
+    assert.deepStrictEqual([storageTouched, writes], [[], []]);
+  });
+  await test('missing, path-like and answer-key ids are refused', async () => {
+    for (const id of [undefined, '', 5, '../silent-e', 'a/b', 'WINTER', 'a.pdf', 'x'.repeat(81), 'winter-answer-key', 'answers']) await rejects(call('free', { id }), 'invalid-argument');
+    assert.deepStrictEqual([storageTouched, writes], [[], []]);
+  });
+  await test('the file comes back byte for byte', async () => {
+    const r = await ok('free', 'winter-ow');
+    assert.deepStrictEqual(Buffer.from(r.data, 'base64'), freePdf);
+    assert.strictEqual(r.fileName, 'LiteracyArcade-winter-ow.pdf');
+  });
+
+  console.log('Catalog: Free and Plus designation, published and disabled');
+  await test('Free, Plus, Plus Family and new accounts can download a Free resource', async () => {
+    for (const who of ['free', 'plus', 'family', 'brandNew']) await ok(who, 'winter-ow');
+  });
+  await test('Plus and Plus Family have identical access to a Plus resource', async () => {
+    for (const who of ['plus', 'family']) await ok(who, 'silent-e');
+  });
+  await test('Free, new, plan-less and unrecognised plans are refused a Plus resource, and nothing is counted', async () => {
+    docs.set('users/odd', { plan: 'Plus ' }); docs.set('users/none', { email: 'x' });
+    for (const who of ['free', 'brandNew', 'odd', 'none']) {
+      const e = await rejects(call(who, { id: 'silent-e' }), 'permission-denied');
+      assert.strictEqual(e.details.reason, 'plus-required');
+    }
+    assert.deepStrictEqual([records().length, counterFor('free').length, storageTouched], [0, 0, []]);
+  });
+  await test('a missing or unrecognised access value means Plus', async () => {
+    for (const access of [undefined, null, 'Free', 'FREE ', 'public', 5]) {
+      docs.set('printables/odd-one', { ...(access === undefined ? {} : { access }), published: true }); objects.set('printables/odd-one.pdf', freePdf);
+      await rejects(call('free', { id: 'odd-one' }), 'permission-denied'); await ok('plus', 'odd-one');
+    }
+  });
+  await test('unpublished, disabled and unknown resources are not available, and nothing is read or counted', async () => {
+    docs.set('printables/draft', { access: 'free', published: false });
+    docs.set('printables/nopub', { access: 'free' });
+    docs.set('printables/strpub', { access: 'free', published: 'true' });
+    docs.set('printables/off', { access: 'free', published: true, disabled: true });
+    for (const id of ['draft', 'nopub', 'strpub', 'off', 'never-existed']) { objects.set(`printables/${id}.pdf`, freePdf); await rejects(call('plus', { id }), 'not-found'); }
+    assert.deepStrictEqual([storageTouched, writes, records().length], [[], [], 0]);
+  });
+  await test('the owner can change access, publishing and disabling with no redeploy (effective at once)', async () => {
+    await rejects(call('free', { id: 'silent-e' }), 'permission-denied');
+    docs.set('printables/silent-e', { access: 'free', published: true }); await ok('free', 'silent-e');
+    docs.set('printables/silent-e', { access: 'plus', published: true }); await rejects(call('free', { id: 'silent-e' }), 'permission-denied');
+    docs.set('printables/silent-e', { access: 'plus', published: true, disabled: true }); await rejects(call('plus', { id: 'silent-e' }), 'not-found');
+    docs.set('printables/silent-e', { access: 'plus', published: true, disabled: false }); await ok('plus', 'silent-e');
+  });
+  await test('a plan or tier sent by the browser is ignored', async () => {
+    await rejects(call('free', { id: 'silent-e', plan: 'family', tier: 'free', access: 'free', published: true }), 'permission-denied');
+    await rejects(call('free', { id: 'silent-e', internal: false, uid: 'plus' }), 'permission-denied');
+  });
+  await test('a lapsed manual membership loses Plus downloads before the sweep runs', async () => {
+    docs.set('users/lapsed', { plan: 'plus', planSource: 'manual', planExpiresAt: { toMillis: () => Date.now() - 1000 }, planAfterExpiry: 'free' });
+    await rejects(call('lapsed', { id: 'silent-e' }), 'permission-denied');
+    docs.set('users/current', { plan: 'plus', planSource: 'manual', planExpiresAt: { toMillis: () => Date.now() + 60000 }, planAfterExpiry: 'free' });
+    await ok('current', 'silent-e');
+  });
+
+  console.log('Daily limits');
+  await test('Free: 10 a day, the 11th is refused with no record', async () => {
+    for (let i = 0; i < 10; i += 1) await ok('free', 'winter-ow');
+    const e = await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+    assert.strictEqual(e.details.reason, 'daily-limit');
+    assert.deepStrictEqual([records().length, counterFor('free')[0].count], [10, 10]);
+  });
+  await test('Plus and Plus Family: 100 a day, the 101st is refused', async () => {
+    for (const who of ['plus', 'family']) {
+      for (let i = 0; i < 100; i += 1) await ok(who, 'silent-e');
+      await rejects(call(who, { id: 'silent-e' }), 'resource-exhausted');
+    }
+    assert.strictEqual(records().length, 200);
+  });
+  await test('limits are configurable with no redeploy and apply at once', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 3 });
+    await ok('free', 'winter-ow'); await ok('free', 'winter-ow'); await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+    for (let i = 0; i < 3; i += 1) await ok('plus', 'silent-e');
+    await rejects(call('plus', { id: 'silent-e' }), 'resource-exhausted');
+    docs.set('printableSettings/limits', { freeDailyLimit: 4, paidDailyLimit: 5 });
+    await ok('free', 'winter-ow'); await ok('plus', 'silent-e');
+  });
+  await test('bad configured limits fall back to 10 and 100 (never zero, negative, huge or text)', async () => {
+    for (const bad of [0, -1, 1.5, '5', null, 10001, NaN, undefined]) assert.deepStrictEqual(pd.readLimits({ freeDailyLimit: bad, paidDailyLimit: bad }), { free: 10, paid: 100 });
+    assert.deepStrictEqual(pd.readLimits(undefined), { free: 10, paid: 100 });
+    assert.deepStrictEqual(pd.readLimits({ freeDailyLimit: 1, paidDailyLimit: 10000 }), { free: 1, paid: 10000 });
+  });
+  await test('the count restarts on the next America/Chicago day, not at UTC midnight', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 1, paidDailyLimit: 1 });
+    clock = Date.parse('2026-12-03T05:30:00Z'); // 23:30 Dec 2 in Chicago
+    await callTimed('free', { id: 'winter-ow' }); await rejects(callTimed('free', { id: 'winter-ow' }), 'resource-exhausted');
+    clock = Date.parse('2026-12-03T05:59:00Z'); await rejects(callTimed('free', { id: 'winter-ow' }), 'resource-exhausted');
+    clock = Date.parse('2026-12-03T06:01:00Z'); await callTimed('free', { id: 'winter-ow' });
+    assert.strictEqual(pd.chicagoDay(Date.parse('2026-12-03T05:30:00Z')), '2026-12-02');
+    assert.strictEqual(pd.chicagoDay(Date.parse('2026-12-03T06:01:00Z')), '2026-12-03');
+  });
+  await test('one account reaching its limit does not affect another', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 1, paidDailyLimit: 1 });
+    docs.set('users/free2', { plan: 'free' });
+    await ok('free', 'winter-ow'); await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted'); await ok('free2', 'winter-ow');
+  });
+  await test('requests sent at the same moment cannot get past the limit', async () => {
+    const results = await Promise.allSettled(Array.from({ length: 30 }, () => call('free', { id: 'winter-ow' })));
+    assert.strictEqual(results.filter((r) => r.status === 'fulfilled').length, 10);
+    assert(results.filter((r) => r.status === 'rejected').every((r) => r.reason.code === 'resource-exhausted'));
+    assert.deepStrictEqual([records().length, counterFor('free')[0].count], [10, 10]);
+    const mixed = await Promise.allSettled([...Array(120)].map(() => call('plus', { id: 'silent-e' })));
+    assert.strictEqual(mixed.filter((r) => r.status === 'fulfilled').length, 100);
+  });
+  await test('refused and failed requests never use an allowance', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 });
+    await rejects(call('free', { id: 'silent-e' }), 'permission-denied');
+    objects.set('printables/winter-ow.pdf', Buffer.from('<html>not a pdf')); await rejects(call('free', { id: 'winter-ow' }), 'failed-precondition');
+    objects.set('printables/winter-ow.pdf', Buffer.alloc(pd.MAX_PDF_BYTES + 1, 1)); await rejects(call('free', { id: 'winter-ow' }), 'failed-precondition');
+    objects.delete('printables/winter-ow.pdf'); await rejects(call('free', { id: 'winter-ow' }), 'not-found');
+    objects.set('printables/winter-ow.pdf', freePdf); tokens.set('printables/winter-ow.pdf', { firebaseStorageDownloadTokens: 'abc' }); await rejects(call('free', { id: 'winter-ow' }), 'failed-precondition');
+    assert.deepStrictEqual([records().length, counterFor('free').length], [0, 0]);
+    tokens.clear(); await ok('free', 'winter-ow'); await ok('free', 'winter-ow');
+  });
+
+  console.log('Tracking');
+  await test('one record per authorized download with only the approved fields', async () => {
+    await ok('free', 'winter-ow'); await ok('plus', 'silent-e'); await ok('family', 'silent-e');
+    const rec = records();
+    assert.strictEqual(rec.length, 3);
+    for (const r of rec) assert.deepStrictEqual(Object.keys(r).sort(), ['access', 'at', 'expireAt', 'internal', 'membership', 'printableId', 'source', 'uid']);
+    const by = Object.fromEntries(rec.map((r) => [r.uid, r]));
+    assert.deepStrictEqual([by.free.membership, by.free.access, by.free.printableId, by.free.source, by.free.internal], ['free', 'free', 'winter-ow', 'none', false]);
+    assert.deepStrictEqual([by.plus.membership, by.plus.source, by.family.membership, by.family.source], ['plus', 'stripe', 'family', 'manual']);
+    assert.deepStrictEqual(by.plus.at, SERVER_TIME);
+  });
+  await test('Plus and Plus Family are separate membership types in the records, with identical access', async () => {
+    await ok('plus', 'silent-e'); await ok('family', 'silent-e');
+    assert.deepStrictEqual(records().map((r) => r.membership).sort(), ['family', 'plus']);
+  });
+  await test('internal accounts are flagged; customers are not', async () => {
+    docs.set('internalAccounts/plus', { note: 'owner test account' });
+    await ok('plus', 'silent-e'); await ok('family', 'silent-e'); await ok('free', 'winter-ow');
+    const flag = Object.fromEntries(records().map((r) => [r.uid, r.internal]));
+    assert.deepStrictEqual(flag, { plus: true, family: false, free: false });
+  });
+  await test('records are kept 12 months (delete-after date) and counters 3 days; no personal data is stored', async () => {
+    docs.set('users/pii', { plan: 'free', email: 'teacher@example.com', displayName: 'Ms Example' });
+    await callTimed('pii', { id: 'winter-ow' });
+    const r = records()[0]; const c = counterFor('pii')[0];
+    assert.strictEqual(r.expireAt.__ts, Date.parse('2027-12-02T18:00:00Z'));
+    assert.strictEqual(c.expireAt.__ts, clock + 3 * 86400000);
+    assert.deepStrictEqual(Object.keys(c).sort(), ['count', 'day', 'expireAt', 'uid']);
+    const text = JSON.stringify([r, c]);
+    assert(!/teacher|Example|@|student|name/i.test(text), text);
+  });
+  await test('downloads never touch the user record, so they use no saved-activity or assessment credit', async () => {
+    const before = JSON.stringify(docs.get('users/free'));
+    for (let i = 0; i < 5; i += 1) await ok('free', 'winter-ow');
+    assert.strictEqual(JSON.stringify(docs.get('users/free')), before);
+    assert(writes.every((w) => w.startsWith('printableDownloads/') || w.startsWith('printableDownloadCounters/')), writes.join());
+    assert.strictEqual(docs.has('users/brandNew'), false);
+    await ok('brandNew', 'winter-ow'); assert.strictEqual(docs.has('users/brandNew'), false, 'no user record is created');
+  });
+  await test('only printables/{id}.pdf is ever read from storage, and no link is created', async () => {
+    await ok('plus', 'silent-e'); await ok('free', 'winter-ow');
+    assert(storageTouched.every((p) => /^printables\/[a-z0-9-]+\.pdf$/.test(p)), storageTouched.join());
+  });
+  await test('failures are logged without personal data', async () => {
+    objects.set('printables/winter-ow.pdf', Buffer.from('nope')); await rejects(call('free', { id: 'winter-ow' }), 'failed-precondition');
+    assert(logs.length === 1 && !/@/.test(JSON.stringify(logs)));
+  });
+
+  console.log(`getPrintableDownload: ${passed} tests passed`);
+})().catch((error) => { console.error(error); process.exit(1); });
