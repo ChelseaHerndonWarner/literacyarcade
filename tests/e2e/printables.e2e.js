@@ -7,7 +7,7 @@ const { createRequire } = require('module');
 
 const ROOT = path.resolve(__dirname, '../..');
 const fromFunctions = createRequire(path.join(ROOT, 'functions/package.json'));
-const { BUCKET_NAME: BUCKET } = fromFunctions('./printable-download');
+const { BUCKET_NAME: BUCKET, chicagoDay } = fromFunctions('./printable-download');
 const PROJECT = 'demo-literacy-arcade';
 const { FIRESTORE_EMULATOR_HOST: FS, FIREBASE_AUTH_EMULATOR_HOST: AUTH, FIREBASE_STORAGE_EMULATOR_HOST: ST } = process.env;
 for (const [name, host] of Object.entries({ FS, AUTH, ST })) {
@@ -24,7 +24,7 @@ const results = [];
 const findings = [];
 async function test(group, name, fn) {
   try { await fn(); results.push([group, name, 'PASS']); }
-  catch (error) { results.push([group, name, 'FAIL: ' + error.message.split('\n')[0]]); }
+  catch (error) { results.push([group, name, 'FAIL: ' + error.message.split('\n').slice(0, 10).join(' | ').slice(0, 600)]); }
 }
 
 async function signUp(label, anonymous = false) {
@@ -134,7 +134,7 @@ const setSub = (uid, id, status, price = PRICE.plus, extra = {}) => waitForSync(
   });
   const firestoreAs = (user, method, docPath, fields, query = '') => fetch(
     `http://${FS}/v1/projects/${PROJECT}/databases/(default)/documents/${docPath}${query}`,
-    { method, headers: { Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
+    { method, headers: { ...(user ? { Authorization: `Bearer ${user.token}` } : {}), 'Content-Type': 'application/json' }, body: fields === undefined ? undefined : JSON.stringify({ fields }) });
   await test('2 Free', 'cannot give itself Plus (firestore.rules)', async () => {
     const str = (v) => ({ stringValue: v });
     const update = await firestoreAs(free, 'PATCH', `users/${free.uid}`, { plan: str('plus') }, '?updateMask.fieldPaths=plan');
@@ -281,14 +281,19 @@ const setSub = (uid, id, status, price = PRICE.plus, extra = {}) => waitForSync(
     const str = (v) => ({ stringValue: v });
     for (const p of [`printables/${FREE}`, 'printables/new-one', 'printableSettings/limits', `internalAccounts/${u.uid}`, 'printableDownloads/forged']) assert.strictEqual((await firestoreAs(u, 'PATCH', p, { access: str('free'), freeDailyLimit: { integerValue: '999999' } })).status, 403, p);
   });
-  await test('6 Limits', 'Free 10 a day and Plus Family 100 a day by default', async () => {
-    await db.doc('printableSettings/limits').delete();
+  await test('6 Limits', 'with no setting, Free is limited to 10 a day and Plus and Plus Family to 100 a day (exact boundary)', async () => {
+    await db.doc('printableSettings/limits').delete(); // no setting: the defaults apply
     const f = await mk('lim-free', { plan: 'free' });
     const out = []; for (let i = 0; i < 11; i += 1) out.push(await download(f, FREE));
-    assert.deepStrictEqual(statuses(out), { OK: 10, RESOURCE_EXHAUSTED: 1 }); assert.strictEqual(out[10].details?.reason, 'daily-limit');
-    const m = await mk('lim-fam', { plan: 'family' });
-    const burst = await Promise.all(Array.from({ length: 40 }, () => download(m, PLUS)));
-    assert.deepStrictEqual(statuses(burst), { OK: 40 });
+    assert.deepStrictEqual(out.map((r) => r.status), [...Array(10).fill('OK'), 'RESOURCE_EXHAUSTED'], 'Free: first 10 allowed, 11th refused');
+    assert.strictEqual(out[10].details?.reason, 'daily-limit');
+    // Paid: start the account's counter at 99 (as the function itself would have written it), so the 100th is allowed and the 101st refused.
+    for (const plan of ['plus', 'family']) {
+      const m = await mk(`lim-${plan}`, { plan }); const day = chicagoDay(Date.now());
+      await db.doc(`printableDownloadCounters/${m.uid}_${day}`).set({ uid: m.uid, day, count: 99, expireAt: Timestamp.fromMillis(Date.now() + 3 * 864e5) });
+      const last = await download(m, PLUS); const over = await download(m, PLUS);
+      assert.deepStrictEqual([plan, last.status, over.status, over.details?.reason], [plan, 'OK', 'RESOURCE_EXHAUSTED', 'daily-limit'], `${plan}: 100th allowed, 101st refused`);
+    }
   });
   await test('6 Limits', 'limits change with no redeploy, and simultaneous requests cannot exceed them', async () => {
     await setLimits(4, 6);
