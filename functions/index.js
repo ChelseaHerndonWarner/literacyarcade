@@ -1,7 +1,7 @@
 const { onDocumentWritten, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { FieldPath, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { logger } = require('firebase-functions');
 const { computeCreateDecision, computeDeleteSeed, isEditLocked } = require('./activity-credits');
 const { buildPublicFields } = require('./public-share');
@@ -553,5 +553,6 @@ exports.getPrintableDownload = onCall(
     logger,
     FieldValue,
     Timestamp,
+    FieldPath,
   })
 );

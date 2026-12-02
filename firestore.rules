@@ -163,7 +163,7 @@ service cloud.firestore {
     // Printable Library catalog: a browser may read only published entries (the page shows them and
     // hides disabled ones; the download function refuses disabled ones). A list query must itself ask
     // for published == true. Nothing here is writable by a browser. The settings,
-    // internalAccounts, download records and daily counters have no rule at all, so they are denied;
+    // internalAccounts and download records (which are also each account's daily allowance) have no rule at all, so they are denied;
     // only the download function and the Admin SDK use them.
     match /printables/{printableId} {
       allow read: if resource.data.published == true;

@@ -10,21 +10,35 @@
 //                                The PDF is stored once, at printables/{id}.pdf.
 //   printableSettings/limits     freeDailyLimit, paidDailyLimit (whole numbers; defaults 10 and 100).
 //   internalAccounts/{uid}       exists = a test or owner account (flagged in the records).
-//   printableDownloads/{auto}    one record per authorized download (see below).
-//   printableDownloadCounters/{uid}_{day}   daily count per account, changed only in the transaction.
+//   printableDownloads/{uid}_{day}_{n}   one record per authorized download; see "Daily allowance" below.
 // Only server code (this function and the Admin SDK) can write any of these; firestore.rules lets a
 // browser read only published catalog entries.
 //
 // Plus and Plus Family have identical access (isPaidPlan), whether the plan comes from Stripe or a
 // manual grant (entitlements.js). Their records keep the two levels apart.
 //
-// Daily limits are technical safeguards against bulk downloading, not advertised membership limits.
-// The count is checked and increased, and the record written, in ONE Firestore transaction, so
-// simultaneous requests cannot get past the limit. The day is the America/Chicago calendar day.
-// Downloads never touch users/{uid}, so they never use a saved-activity or assessment credit.
+// Daily allowance (technical safeguard against bulk downloading, not an advertised membership limit):
+// the download RECORD is the allowance. Record n of an account's day has the document ID {uid}_{day}_{n}
+// and is created with create() (atomic: it fails if the ID exists, it never overwrites). A request
+// takes the next free slot n, counting up from the number of records already made today, and may only
+// use slots 1 to the limit; when none is free it is refused. Slot numbers stop at the limit, so
+// simultaneous requests can never exceed it, and no request reads-then-writes a shared document, so
+// there are no locks, no waiting, and no retry loop. The day is the America/Chicago calendar day.
+// The slot count uses the built-in document-ID ordering (a prefix range), so NO new Firestore index is needed.
+// Order of work: checks, early allowance check (so an account already at its limit costs no storage
+// reads), file checks and the whole file read, THEN the slot is claimed, then the file is returned.
+// Failed, missing or refused requests therefore never use an allowance.
+// Limits: a limit change applies to requests that START after it; a request already past its limit
+// read may still use a slot allowed by the older limit (so at most the in-flight requests can pass a
+// lowered limit). Remaining case: if the client disconnects (or the response fails) after the record is
+// created, that download is still counted although the file was not received; the window is the time
+// to send the response. Downloads never touch users/{uid}, so they never use a saved-activity or
+// assessment credit.
 //
 // A record holds only: user ID, printable ID, the printable's access at the time, membership level,
 // plan source, internal flag, time and a delete-after date (12 months). No name, email or student data.
+// Records of the current and previous day are never removed by the retention tool, so it cannot restore
+// an account's allowance.
 
 const { effectivePlan, isPaidPlan } = require('./entitlements');
 
@@ -32,8 +46,8 @@ const { effectivePlan, isPaidPlan } = require('./entitlements');
 // "download token" links bypass storage rules, but they only work on Firebase-linked buckets.
 const BUCKET_NAME = 'literacy-arcade-private-printables';
 // The function runs as its own narrow service account (created before the first deploy), not the
-// project's default account. It needs only: Storage Object Viewer on the bucket, Cloud Datastore User
-// (it writes download records and counters) and Logs Writer. It has no downloadable keys.
+// project's default account. It needs only: Storage Object Viewer on the bucket, Cloud Datastore
+// User (it writes download records) and Logs Writer. It has no downloadable keys.
 const SERVICE_ACCOUNT = 'printable-downloader@literacy-arcade.iam.gserviceaccount.com';
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_ID_LENGTH = 80;
@@ -42,15 +56,8 @@ const MAX_PDF_BYTES = 7 * 1024 * 1024;
 const DEFAULT_LIMITS = { free: 10, paid: 100 };
 const MAX_CONFIGURED_LIMIT = 10000;
 const RETENTION_MONTHS = 12;
-const COUNTER_KEEP_DAYS = 3;
 const SOURCES = new Set(['stripe', 'manual', 'none']);
-// Several requests for one account at the same instant contend for its counter document. Firestore then aborts the
-// losers of a transaction (gRPC code 10, "Too much contention"). That is not a failure of the limit, so each request
-// retries with a short random delay; the limit is checked again on every attempt. If the counter stays busy the
-// request is refused with a clear, retryable error (never an internal error, never counted).
-const MAX_TRANSACTION_ATTEMPTS = 8;
-const isContention = (error) => error?.code === 10 || /\bABORTED\b|too much contention/i.test(String(error?.message || ''));
-const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const ALREADY_EXISTS = 6; // gRPC status code of a create() on an existing document
 
 function isValidPrintableId(id) {
   // "answer" is refused so an answer key can never be requested, even if uploaded by mistake.
@@ -60,6 +67,7 @@ function isValidPrintableId(id) {
 const storagePath = (id) => `printables/${id}.pdf`;
 const accessOf = (catalog) => (catalog?.access === 'free' ? 'free' : 'plus');
 const isAvailable = (catalog) => Boolean(catalog) && catalog.published === true && catalog.disabled !== true;
+const alreadyExists = (error) => error?.code === ALREADY_EXISTS || /\bALREADY_EXISTS\b/.test(String(error?.message || ''));
 
 // A bad configured value falls back to the default instead of blocking or unlocking everyone.
 function readLimits(settings) {
@@ -80,8 +88,13 @@ function addMonths(ms, months) {
   return d.getTime();
 }
 
+const slotId = (uid, day, n) => `${uid}_${day}_${n}`;
+
 // Dependencies are passed in so the access rules can be tested without Firebase.
-function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, FieldValue, Timestamp, now = () => Date.now(), sleep = defaultSleep }) {
+function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, FieldValue, Timestamp, FieldPath, now = () => Date.now() }) {
+  const records = () => db.collection('printableDownloads');
+  const limitError = () => new HttpsError('resource-exhausted', 'Daily download limit reached. Please try again tomorrow.', { reason: 'daily-limit' });
+
   return async function getPrintableDownload(request) {
     const uid = request.auth?.uid;
     if (!uid || request.auth.token?.firebase?.sign_in_provider === 'anonymous') {
@@ -110,6 +123,25 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
       throw new HttpsError('permission-denied', 'This printable requires Plus or Plus Family.', { reason: 'plus-required' });
     }
 
+    // Early allowance check: an account already at its limit costs no storage reads. This count is only a hint
+    // and a shortcut; the atomic slot claim below is what enforces the limit.
+    const nowMs = now();
+    const day = chicagoDay(nowMs);
+    const [settingsSnap, internalSnap] = await Promise.all([
+      db.collection('printableSettings').doc('limits').get(),
+      db.collection('internalAccounts').doc(uid).get(),
+    ]);
+    const limits = readLimits(settingsSnap.exists ? settingsSnap.data() : undefined);
+    const limit = paid ? limits.paid : limits.free;
+    const prefix = `${uid}_${day}_`;
+    const countSnap = await records()
+      .where(FieldPath.documentId(), '>=', prefix)
+      .where(FieldPath.documentId(), '<', `${prefix}`)
+      .count()
+      .get();
+    const used = countSnap.data().count;
+    if (used >= limit) throw limitError();
+
     // Check the file before anything is counted, so a missing or broken file never uses an allowance.
     const file = getBucket().file(storagePath(id));
     const [exists] = await file.exists();
@@ -128,63 +160,34 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
       logger.error('Printable is too large to deliver.', { id, size: metadata.size });
       throw new HttpsError('failed-precondition', 'This printable cannot be downloaded right now.');
     }
-    const [head] = await file.download({ start: 0, end: 4 });
-    if (head.toString('latin1') !== '%PDF-') {
+    const [contents] = await file.download();
+    if (contents.subarray(0, 5).toString('latin1') !== '%PDF-') {
       logger.error('Printable file is not a PDF.', { id });
       throw new HttpsError('failed-precondition', 'This printable cannot be downloaded right now.');
     }
 
-    // Limit check, count and record in one transaction.
-    const nowMs = now();
-    const day = chicagoDay(nowMs);
-    const counterRef = db.collection('printableDownloadCounters').doc(`${uid}_${day}`);
-    const settingsRef = db.collection('printableSettings').doc('limits');
-    const internalRef = db.collection('internalAccounts').doc(uid);
-    const recordRef = db.collection('printableDownloads').doc();
-    const source = SOURCES.has(userData?.planSource) ? userData.planSource : 'none';
-
-    const countAndRecord = () => db.runTransaction(async (tx) => {
-      const [counterSnap, settingsSnap, internalSnap] = await Promise.all([tx.get(counterRef), tx.get(settingsRef), tx.get(internalRef)]);
-      const limits = readLimits(settingsSnap.exists ? settingsSnap.data() : undefined);
-      const limit = paid ? limits.paid : limits.free;
-      const used = counterSnap.exists && Number.isInteger(counterSnap.data().count) ? counterSnap.data().count : 0;
-      if (used >= limit) {
-        throw new HttpsError('resource-exhausted', 'Daily download limit reached. Please try again tomorrow.', { reason: 'daily-limit' });
-      }
-      tx.set(counterRef, {
-        uid,
-        day,
-        count: used + 1,
-        expireAt: Timestamp.fromMillis(nowMs + COUNTER_KEEP_DAYS * 86400000),
-      });
-      tx.create(recordRef, {
-        uid,
-        printableId: id,
-        access,
-        membership: plan, // 'free' | 'plus' | 'family'
-        source,
-        internal: internalSnap.exists,
-        at: FieldValue.serverTimestamp(),
-        expireAt: Timestamp.fromMillis(addMonths(nowMs, RETENTION_MONTHS)),
-      });
-    });
-
-    for (let attempt = 1; ; attempt += 1) {
+    // Claim the next free slot. create() is atomic and never overwrites: "already exists" means another request
+    // took that slot, so try the next one. Slot numbers stop at the limit, so the limit can never be exceeded.
+    const record = {
+      uid,
+      printableId: id,
+      access,
+      membership: plan, // 'free' | 'plus' | 'family'
+      source: SOURCES.has(userData?.planSource) ? userData.planSource : 'none',
+      internal: internalSnap.exists,
+      at: FieldValue.serverTimestamp(),
+      expireAt: Timestamp.fromMillis(addMonths(nowMs, RETENTION_MONTHS)),
+    };
+    for (let n = used + 1; ; n += 1) {
+      if (n > limit) throw limitError();
       try {
-        await countAndRecord();
+        await records().doc(slotId(uid, day, n)).create(record);
         break;
       } catch (error) {
-        if (error instanceof HttpsError) throw error; // the daily limit, decided inside the transaction: never retried
-        if (!isContention(error)) throw error; // a genuine failure: not hidden, not retried
-        if (attempt >= MAX_TRANSACTION_ATTEMPTS) {
-          logger.warn('Printable download counter stayed busy; request refused.', { uid, id });
-          throw new HttpsError('aborted', 'Too many downloads were started at once. Please try again in a moment.', { reason: 'busy' });
-        }
-        await sleep(Math.round((30 + Math.random() * 90) * attempt));
+        if (!alreadyExists(error)) throw error; // a genuine failure: not hidden, not retried
       }
     }
 
-    const [contents] = await file.download();
     logger.info('getPrintableDownload', { uid, id, access, membership: plan });
     return {
       fileName: `LiteracyArcade-${id}.pdf`,
@@ -196,8 +199,6 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
 
 module.exports = {
   BUCKET_NAME,
-  MAX_TRANSACTION_ATTEMPTS,
-  isContention,
   SERVICE_ACCOUNT,
   DEFAULT_LIMITS,
   MAX_PDF_BYTES,
@@ -206,5 +207,6 @@ module.exports = {
   createPrintableDownloadHandler,
   isValidPrintableId,
   readLimits,
+  slotId,
   storagePath,
 };

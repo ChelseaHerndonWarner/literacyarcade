@@ -20,7 +20,8 @@
 //   node tools/printables/printables.js internal remove <uid>
 //   node tools/printables/printables.js list              (reads the catalog; needs credentials; changes nothing)
 //   node tools/printables/printables.js purge [--apply]   (12-month retention: counts, then with --apply deletes, download
-//        records and daily counters whose delete-after date has passed; the count needs credentials but changes nothing)
+//        records whose delete-after date has passed, except records of the current and previous day (they are the account's
+//        daily allowance, so a clean-up can never restore it); the count needs credentials but changes nothing)
 //
 // Writing (--apply) needs: administrator credentials (GOOGLE_APPLICATION_CREDENTIALS pointing at an
 // owner key kept OUTSIDE this repository, or the Firestore emulator via FIRESTORE_EMULATOR_HOST) and,
@@ -276,19 +277,25 @@ async function run(argv, ctx = {}) {
   })();
 
   if (purge) {
+    // 12-month retention. Records are today's allowance (record id {uid}_{day}_{n}), so records of the current and previous
+    // Chicago day are NEVER removed, whatever their delete-after date says: a clean-up cannot restore an account's allowance.
     const now = ctx.now ? ctx.now() : new Date();
-    const summary = {};
-    for (const name of ['printableDownloads', 'printableDownloadCounters']) {
-      let count = 0;
-      for (;;) {
-        const due = await db.collection(name).where('expireAt', '<=', now).limit(200).get();
-        if (due.empty || !due.docs.length) break;
-        count += due.docs.length;
-        if (!apply) break; // a dry run only reports the first batch size; use --apply to remove them all
-        for (const doc of due.docs) await doc.ref.delete();
+    const chicagoDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+    const protectFrom = chicagoDay(now.getTime() - 86400000);
+    let count = 0; let keptRecent = 0;
+    for (;;) {
+      const due = await db.collection('printableDownloads').where('expireAt', '<=', now).limit(200).get();
+      if (due.empty || !due.docs.length) break;
+      let removed = 0;
+      for (const doc of due.docs) {
+        const day = /_(\d{4}-\d{2}-\d{2})_\d+$/.exec(doc.id || '');
+        if (day && day[1] >= protectFrom) { keptRecent += 1; continue; }
+        count += 1;
+        if (apply) { await doc.ref.delete(); removed += 1; }
       }
-      summary[name] = count;
+      if (!apply || removed === 0) break; // a dry run reports the first batch only; stop if nothing in a batch can be removed
     }
+    const summary = { printableDownloads: count, keptBecauseCurrentOrPreviousDay: keptRecent };
     log(`${apply ? 'DELETED' : 'WOULD DELETE (dry run, first batch only; add --apply)'}: ${JSON.stringify(summary)}`);
     out.applied = apply; out.summary = summary;
     return out;

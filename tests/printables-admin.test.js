@@ -154,11 +154,22 @@ const ADD = ['add', 'winter-sort-ow', '--title', 'Winter Sort', '--skill-area', 
     const lines = []; await run(['list'], { root, log: (m) => lines.push(m), env: emu, db: fakeDb });
     assert(lines.some((l) => l.startsWith('winter-sort-ow')));
   });
-  await test('purge removes only records and counters past their delete-after date', async () => {
-    const now = new Date('2027-12-10T00:00:00Z'); const rows = new Map([['printableDownloads/old', { expireAt: new Date('2027-12-01') }], ['printableDownloads/new', { expireAt: new Date('2028-06-01') }], ['printableDownloadCounters/old', { expireAt: new Date('2026-12-05') }]]);
-    const pdb = { collection: (name) => ({ where: (f, op, v) => ({ limit: () => ({ get: async () => { const docs = [...rows].filter(([k, r]) => k.startsWith(name + '/') && r[f] <= v).map(([k]) => ({ ref: { delete: async () => rows.delete(k) } })); return { empty: !docs.length, docs }; } }) }) }) };
-    const dry = await run(['purge'], { root, log() {}, env: emu, db: pdb, now: () => now }); assert.deepStrictEqual(dry.summary, { printableDownloads: 1, printableDownloadCounters: 1 }); assert.strictEqual(rows.size, 3);
-    await run(['purge', '--apply'], { root, log() {}, env: emu, db: pdb, now: () => now }); assert.deepStrictEqual([...rows.keys()], ['printableDownloads/new']);
+  await test('purge removes only old records past their delete-after date and NEVER the current or previous day (it cannot restore an allowance)', async () => {
+    const now = new Date('2027-12-10T18:00:00Z'); // noon in Chicago on 2027-12-10
+    const rows = new Map([
+      ['printableDownloads/u1_2026-12-01_1', { expireAt: new Date('2027-12-01') }], ['printableDownloads/u1_2026-12-01_2', { expireAt: new Date('2027-12-01') }],
+      ['printableDownloads/u1_2028-06-01_1', { expireAt: new Date('2028-06-01') }], // not due yet
+      ['printableDownloads/u2_2027-12-10_1', { expireAt: new Date('2027-12-01') }], // due by date but TODAY's allowance: kept
+      ['printableDownloads/u2_2027-12-09_1', { expireAt: new Date('2027-12-01') }], // previous day: kept
+      ['printableDownloads/u2_2027-12-08_1', { expireAt: new Date('2027-12-01') }], // two days ago: may go
+    ]);
+    const pdb = { collection: (name) => ({ where: (f, op, v) => ({ limit: () => ({ get: async () => { const docs = [...rows].filter(([k, r]) => k.startsWith(name + '/') && r[f] <= v).map(([k]) => ({ id: k.split('/')[1], ref: { delete: async () => rows.delete(k) } })); return { empty: !docs.length, docs }; } }) }) }) };
+    const dry = await run(['purge'], { root, log() {}, env: emu, db: pdb, now: () => now });
+    assert.deepStrictEqual(dry.summary, { printableDownloads: 3, keptBecauseCurrentOrPreviousDay: 2 }); assert.strictEqual(rows.size, 6);
+    await run(['purge', '--apply'], { root, log() {}, env: emu, db: pdb, now: () => now });
+    assert.deepStrictEqual([...rows.keys()].sort(), ['printableDownloads/u1_2028-06-01_1', 'printableDownloads/u2_2027-12-09_1', 'printableDownloads/u2_2027-12-10_1']);
+    await run(['purge', '--apply'], { root, log() {}, env: emu, db: pdb, now: () => now }); // nothing removable left: must not loop forever
+    assert.strictEqual(rows.size, 3);
   });
   fs.rmSync(root, { recursive: true, force: true });
   console.log(`printables admin: ${passed} tests passed`);

@@ -277,7 +277,7 @@ const setSub = (uid, id, status, price = PRICE.plus, extra = {}) => waitForSync(
     const get = (who, p) => firestoreAs(who, 'GET', p).then((r) => r.status);
     assert.deepStrictEqual([await get(u, `printables/${FREE}`), await get(null, `printables/${FREE}`)], [200, 200]);
     assert.deepStrictEqual([await get(u, 'printables/rules-draft'), await get(u, 'printables/rules-off'), await get(null, 'printables/rules-draft')], [403, 200, 403]);
-    for (const p of ['printableSettings/limits', 'internalAccounts/someone', 'printableDownloads/x', 'printableDownloadCounters/x_2026-01-01']) assert.strictEqual(await get(u, p), 403, p);
+    for (const p of ['printableSettings/limits', 'internalAccounts/someone', 'printableDownloads/x', 'printableDownloads/x_2026-01-01_1']) assert.strictEqual(await get(u, p), 403, p);
     const str = (v) => ({ stringValue: v });
     for (const p of [`printables/${FREE}`, 'printables/new-one', 'printableSettings/limits', `internalAccounts/${u.uid}`, 'printableDownloads/forged']) assert.strictEqual((await firestoreAs(u, 'PATCH', p, { access: str('free'), freeDailyLimit: { integerValue: '999999' } })).status, 403, p);
   });
@@ -287,10 +287,11 @@ const setSub = (uid, id, status, price = PRICE.plus, extra = {}) => waitForSync(
     const out = []; for (let i = 0; i < 11; i += 1) out.push(await download(f, FREE));
     assert.deepStrictEqual(out.map((r) => r.status), [...Array(10).fill('OK'), 'RESOURCE_EXHAUSTED'], 'Free: first 10 allowed, 11th refused');
     assert.strictEqual(out[10].details?.reason, 'daily-limit');
-    // Paid: start the account's counter at 99 (as the function itself would have written it), so the 100th is allowed and the 101st refused.
+    // Paid: pre-create slots 1 to 99 for today (exactly the records 99 earlier downloads would have made), so the 100th is allowed and the 101st refused.
     for (const plan of ['plus', 'family']) {
-      const m = await mk(`lim-${plan}`, { plan }); const day = chicagoDay(Date.now());
-      await db.doc(`printableDownloadCounters/${m.uid}_${day}`).set({ uid: m.uid, day, count: 99, expireAt: Timestamp.fromMillis(Date.now() + 3 * 864e5) });
+      const m = await mk(`lim-${plan}`, { plan }); const day = chicagoDay(Date.now()); const batch = db.batch();
+      for (let n = 1; n <= 99; n += 1) batch.create(db.doc(`printableDownloads/${m.uid}_${day}_${n}`), { uid: m.uid, printableId: 'seeded', access: 'plus', membership: plan, source: 'none', internal: true, at: Timestamp.now(), expireAt: Timestamp.fromMillis(Date.now() + 365 * 864e5) });
+      await batch.commit();
       const last = await download(m, PLUS); const over = await download(m, PLUS);
       assert.deepStrictEqual([plan, last.status, over.status, over.details?.reason], [plan, 'OK', 'RESOURCE_EXHAUSTED', 'daily-limit'], `${plan}: 100th allowed, 101st refused`);
     }
@@ -301,10 +302,18 @@ const setSub = (uid, id, status, price = PRICE.plus, extra = {}) => waitForSync(
     const free12 = await Promise.all(Array.from({ length: 12 }, () => download(f, FREE)));
     assert.deepStrictEqual(statuses(free12), { OK: 4, RESOURCE_EXHAUSTED: 8 });
     const plus15 = await Promise.all(Array.from({ length: 15 }, () => download(p, PLUS)));
-    assert.deepStrictEqual(statuses(plus15), { OK: 6, RESOURCE_EXHAUSTED: 9 });
+    assert.deepStrictEqual(statuses(plus15), { OK: 6, RESOURCE_EXHAUSTED: 9 }, 'exactly 6 downloads, 9 refused, no HTTP 500 or other status');
     assert.deepStrictEqual(statuses(await Promise.all(Array.from({ length: 9 }, () => download(fam, PLUS)))), { OK: 6, RESOURCE_EXHAUSTED: 3 });
     assert.strictEqual((await recordsOf(f.uid)).length, 4); assert.strictEqual((await recordsOf(p.uid)).length, 6);
     await setLimits(5, 7); assert.strictEqual((await download(f, FREE)).status, 'OK'); assert.strictEqual((await download(f, FREE)).status, 'RESOURCE_EXHAUSTED');
+  });
+  await test('6 Limits', 'lowering and raising the limit takes effect at once, with no reset and no gap', async () => {
+    await setLimits(3, 3);
+    const f = await mk('lim-change', { plan: 'free' });
+    assert.strictEqual((await download(f, FREE)).status, 'OK'); assert.strictEqual((await download(f, FREE)).status, 'OK');
+    await setLimits(1, 1); assert.strictEqual((await download(f, FREE)).status, 'RESOURCE_EXHAUSTED'); // lowered below what was used
+    await setLimits(4, 4); assert.strictEqual((await download(f, FREE)).status, 'OK'); assert.strictEqual((await download(f, FREE)).status, 'OK'); assert.strictEqual((await download(f, FREE)).status, 'RESOURCE_EXHAUSTED');
+    assert.strictEqual((await recordsOf(f.uid)).length, 4);
   });
   await test('6 Limits', 'refused and failed requests do not use an allowance', async () => {
     await setLimits(2, 2);

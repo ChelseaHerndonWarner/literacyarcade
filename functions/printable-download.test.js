@@ -5,42 +5,50 @@
 const assert = require('assert');
 const Module = require('module');
 
-// ---- fake Firestore: documents by path; a lock makes transactions run one at a time ----
+// ---- fake Firestore: documents by path. create() is atomic and fails like Firestore (code 6) if the document exists ----
 const docs = new Map();
 const writes = [];
 let autoId = 0;
-let lock = Promise.resolve();
 const SERVER_TIME = { __serverTime: true };
 const snap = (path) => ({ exists: docs.has(path), data: () => docs.get(path), id: path.split('/').pop() });
-const ref = (path) => ({ path, get: async () => snap(path) });
-let txFailures = []; // errors to throw from the next runTransaction calls, to model Firestore contention
-let txCalls = 0;
+const alreadyExists = () => Object.assign(new Error('6 ALREADY_EXISTS: Document already exists'), { code: 6 });
+let createCalls = 0;
+let beforeCreate = null; // optional hook, to model another request acting between this request's steps
+let afterSettingsRead = null; // optional hook, to change a limit while requests are in flight
+const ref = (path) => ({
+  path,
+  get: async () => { const r = snap(path); if (path === 'printableSettings/limits' && afterSettingsRead) afterSettingsRead(); return r; },
+  create: async (data) => {
+    createCalls += 1;
+    if (beforeCreate) await beforeCreate(path);
+    if (docs.has(path)) throw alreadyExists();
+    docs.set(path, data); writes.push(path);
+  },
+  set: async () => assert.fail('no set expected: records are only ever created, never overwritten'),
+  update: async () => assert.fail('no update expected'),
+  delete: async () => assert.fail('no delete expected'),
+});
+const rangeQuery = (name, bounds) => ({
+  where: (field, op, value) => rangeQuery(name, [...bounds, [field, op, value]]),
+  count: () => ({
+    get: async () => {
+      const n = [...docs.keys()].filter((k) => k.startsWith(name + '/')).map((k) => k.slice(name.length + 1))
+        .filter((id) => bounds.every(([f, op, v]) => { assert.strictEqual(f, '__name__', 'only the built-in document id is queried (no index)'); return op === '>=' ? id >= v : id < v; })).length;
+      return { data: () => ({ count: n }) };
+    },
+  }),
+});
 const fakeDb = {
   collection: (name) => ({
     doc: (id) => ref(`${name}/${id ?? `auto${(autoId += 1)}`}`),
+    where: (field, op, value) => rangeQuery(name, [[field, op, value]]),
   }),
-  async runTransaction(fn) {
-    txCalls += 1;
-    if (txFailures.length) throw txFailures.shift();
-    const run = lock.then(async () => {
-      const pending = [];
-      const result = await fn({
-        get: async (r) => snap(r.path),
-        set: (r, data) => pending.push(() => { docs.set(r.path, data); writes.push(r.path); }),
-        create: (r, data) => pending.push(() => { assert(!docs.has(r.path), 'create over an existing document'); docs.set(r.path, data); writes.push(r.path); }),
-        update: () => assert.fail('no updates expected'),
-        delete: () => assert.fail('no deletes expected'),
-      });
-      pending.forEach((w) => w());
-      return result;
-    });
-    lock = run.catch(() => {});
-    return run;
-  },
+  runTransaction: () => assert.fail('no transaction expected: the allowance uses atomic creates, not read-then-write'),
   batch: () => assert.fail('no batches expected'),
 };
 const FieldValue = { serverTimestamp: () => SERVER_TIME, delete: () => null };
 const Timestamp = { fromMillis: (ms) => ({ __ts: ms }) };
+const FieldPath = { documentId: () => '__name__' };
 
 // ---- fake Storage ----
 const objects = new Map();
@@ -80,7 +88,7 @@ const stubs = {
     HttpsError,
   },
   'firebase-functions/v2/firestore': { onDocumentWritten: (_p, fn) => fn, onDocumentDeleted: (_p, fn) => fn },
-  'firebase-admin/firestore': { FieldValue, Timestamp },
+  'firebase-admin/firestore': { FieldPath, FieldValue, Timestamp },
   'firebase-functions/v2/scheduler': { onSchedule: (_schedule, fn) => fn },
 };
 const origLoad = Module._load;
@@ -92,7 +100,7 @@ Module._load = origLoad;
 // The real handler built with a controllable clock, to test day changes.
 let clock = Date.parse('2026-12-02T18:00:00Z'); // noon in Chicago
 const timed = pd.createPrintableDownloadHandler({
-  db: fakeDb, getBucket: () => fakeBucket, HttpsError, logger: stubs['firebase-functions'].logger, FieldValue, Timestamp, now: () => clock, sleep: async () => {},
+  db: fakeDb, getBucket: () => fakeBucket, HttpsError, logger: stubs['firebase-functions'].logger, FieldValue, Timestamp, FieldPath, now: () => clock,
 });
 
 const auth = (uid, provider = 'google.com') => ({ uid, token: { firebase: { sign_in_provider: provider } } });
@@ -103,14 +111,14 @@ const rejects = async (promise, code) => {
   return assert.fail('expected ' + code);
 };
 const records = () => [...docs].filter(([k]) => k.startsWith('printableDownloads/')).map(([, v]) => v);
-const counterFor = (uid) => [...docs].filter(([k]) => k.startsWith(`printableDownloadCounters/${uid}_`)).map(([, v]) => v);
+const slotsFor = (uid) => [...docs.keys()].filter((k) => k.startsWith(`printableDownloads/${uid}_`)).sort();
 const ok = async (who, id) => { const r = await call(who, { id }); assert.strictEqual(r.contentType, 'application/pdf'); return r; };
 
 const freePdf = Buffer.from('%PDF-1.7 free worksheet');
 const plusPdf = Buffer.from('%PDF-1.7 plus worksheet');
 let passed = 0;
 const test = async (name, fn) => {
-  txFailures = []; txCalls = 0; docs.clear(); writes.length = 0; storageTouched.length = 0; logs.length = 0; objects.clear(); tokens.clear(); clock = Date.parse('2026-12-02T18:00:00Z');
+  createCalls = 0; beforeCreate = null; afterSettingsRead = null; docs.clear(); writes.length = 0; storageTouched.length = 0; logs.length = 0; objects.clear(); tokens.clear(); clock = Date.parse('2026-12-02T18:00:00Z');
   docs.set('users/free', { plan: 'free', activitiesCreated: 5, assessmentUses: 5 });
   docs.set('users/plus', { plan: 'plus', planSource: 'stripe', activitiesCreated: 2 });
   docs.set('users/family', { plan: 'family', planSource: 'manual' });
@@ -158,7 +166,7 @@ const test = async (name, fn) => {
       const e = await rejects(call(who, { id: 'silent-e' }), 'permission-denied');
       assert.strictEqual(e.details.reason, 'plus-required');
     }
-    assert.deepStrictEqual([records().length, counterFor('free').length, storageTouched], [0, 0, []]);
+    assert.deepStrictEqual([records().length, createCalls, storageTouched], [0, 0, []]);
   });
   await test('a missing or unrecognised access value means Plus', async () => {
     for (const access of [undefined, null, 'Free', 'FREE ', 'public', 5]) {
@@ -197,7 +205,7 @@ const test = async (name, fn) => {
     for (let i = 0; i < 10; i += 1) await ok('free', 'winter-ow');
     const e = await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
     assert.strictEqual(e.details.reason, 'daily-limit');
-    assert.deepStrictEqual([records().length, counterFor('free')[0].count], [10, 10]);
+    assert.deepStrictEqual([records().length, slotsFor('free').length], [10, 10]);
   });
   await test('Plus and Plus Family: 100 a day, the 101st is refused', async () => {
     for (const who of ['plus', 'family']) {
@@ -237,7 +245,7 @@ const test = async (name, fn) => {
     const results = await Promise.allSettled(Array.from({ length: 30 }, () => call('free', { id: 'winter-ow' })));
     assert.strictEqual(results.filter((r) => r.status === 'fulfilled').length, 10);
     assert(results.filter((r) => r.status === 'rejected').every((r) => r.reason.code === 'resource-exhausted'));
-    assert.deepStrictEqual([records().length, counterFor('free')[0].count], [10, 10]);
+    assert.deepStrictEqual([records().length, slotsFor('free')], [10, Array.from({ length: 10 }, (_, i) => `printableDownloads/free_${pd.chicagoDay(Date.now())}_${i + 1}`).sort()]);
     const mixed = await Promise.allSettled([...Array(120)].map(() => call('plus', { id: 'silent-e' })));
     assert.strictEqual(mixed.filter((r) => r.status === 'fulfilled').length, 100);
   });
@@ -248,30 +256,68 @@ const test = async (name, fn) => {
     objects.set('printables/winter-ow.pdf', Buffer.alloc(pd.MAX_PDF_BYTES + 1, 1)); await rejects(call('free', { id: 'winter-ow' }), 'failed-precondition');
     objects.delete('printables/winter-ow.pdf'); await rejects(call('free', { id: 'winter-ow' }), 'not-found');
     objects.set('printables/winter-ow.pdf', freePdf); tokens.set('printables/winter-ow.pdf', { firebaseStorageDownloadTokens: 'abc' }); await rejects(call('free', { id: 'winter-ow' }), 'failed-precondition');
-    assert.deepStrictEqual([records().length, counterFor('free').length], [0, 0]);
+    assert.deepStrictEqual([records().length, createCalls], [0, 0]);
     tokens.clear(); await ok('free', 'winter-ow'); await ok('free', 'winter-ow');
   });
 
-  await test('Firestore contention is retried, so a request that merely lost the race still succeeds and is counted once', async () => {
-    const contention = () => Object.assign(new Error('10 ABORTED: Too much contention on these documents. Please try again.'), { code: 10 });
-    txFailures = [contention(), contention(), contention()];
-    const r = await callTimed('free', { id: 'winter-ow' }); assert.strictEqual(r.contentType, 'application/pdf');
-    assert.deepStrictEqual([txCalls, records().length, counterFor('free')[0].count], [4, 1, 1]);
+  console.log('Atomic slot reservation');
+  await test('records are created at {uid}_{day}_{n}, never overwritten, and an existing slot is skipped', async () => {
+    docs.set('printableDownloads/free_2026-12-02_1', { marker: 'someone elses record' });
+    await callTimed('free', { id: 'winter-ow' }); // starts at slot 2 (one record exists)
+    assert.deepStrictEqual(docs.get('printableDownloads/free_2026-12-02_1'), { marker: 'someone elses record' });
+    assert.deepStrictEqual(slotsFor('free'), ['printableDownloads/free_2026-12-02_1', 'printableDownloads/free_2026-12-02_2']);
+    // another request takes the slot this one was about to use: this one moves on to the next free slot
+    let first = true; beforeCreate = async (path) => { if (first && path.endsWith('_3')) { first = false; docs.set(path, { marker: 'raced' }); } };
+    await callTimed('free', { id: 'winter-ow' });
+    assert.deepStrictEqual(slotsFor('free').length, 4); assert.deepStrictEqual(docs.get('printableDownloads/free_2026-12-02_3'), { marker: 'raced' });
   });
-  await test('contention that never clears is refused with a clear retryable error, not an internal error, and nothing is counted', async () => {
-    txFailures = Array.from({ length: 20 }, () => Object.assign(new Error('10 ABORTED: Too much contention'), { code: 10 }));
-    const e = await rejects(callTimed('free', { id: 'winter-ow' }), 'aborted');
-    assert.strictEqual(e.details.reason, 'busy'); assert(e instanceof HttpsError);
-    assert.deepStrictEqual([txCalls, records().length, counterFor('free').length], [pd.MAX_TRANSACTION_ATTEMPTS, 0, 0]);
+  await test('the slot claim is the last step: a failed claim returns no file, and a genuine failure is not hidden', async () => {
+    beforeCreate = async () => { throw Object.assign(new Error('14 UNAVAILABLE: backend down'), { code: 14 }); };
+    try { await ok('free', 'winter-ow'); assert.fail('expected an error'); } catch (e) { assert(!(e instanceof HttpsError) && e.code === 14, 'the original error passes through (the platform reports INTERNAL)'); }
+    assert.deepStrictEqual([records().length, createCalls], [0, 1]);
   });
-  await test('real failures are not hidden or retried, and the daily limit is never retried', async () => {
-    txFailures = [Object.assign(new Error('14 UNAVAILABLE: backend down'), { code: 14 })];
-    try { await callTimed('free', { id: 'winter-ow' }); assert.fail('expected an error'); } catch (e) { assert(!(e instanceof HttpsError) && e.code === 14, 'the original error passes through (the platform reports INTERNAL)'); }
-    assert.strictEqual(txCalls, 1);
-    docs.set('printableSettings/limits', { freeDailyLimit: 1, paidDailyLimit: 1 }); txCalls = 0;
-    await callTimed('free', { id: 'winter-ow' }); await rejects(callTimed('free', { id: 'winter-ow' }), 'resource-exhausted');
-    assert.strictEqual(txCalls, 2, 'one transaction per request: the refusal was not retried');
-    assert.strictEqual(pd.isContention(Object.assign(new Error('x'), { code: 10 })) && !pd.isContention(new Error('Daily limit')) && !pd.isContention(Object.assign(new Error('x'), { code: 14 })), true);
+  await test('an account already at its limit is refused BEFORE any storage read', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 });
+    await ok('free', 'winter-ow'); await ok('free', 'winter-ow');
+    storageTouched.length = 0; createCalls = 0;
+    await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+    assert.deepStrictEqual([storageTouched, createCalls], [[], 0]);
+  });
+  await test('lowering the limit: nothing more is allowed once the count is at or above it', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 5, paidDailyLimit: 5 });
+    for (let i = 0; i < 4; i += 1) await ok('free', 'winter-ow');
+    docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 });
+    await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+    assert.strictEqual(slotsFor('free').length, 4, 'existing records stay; no new one');
+    docs.set('printableSettings/limits', { freeDailyLimit: 4, paidDailyLimit: 4 }); await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+  });
+  await test('raising the limit: the account continues from its next slot, with no reset and no gap', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 });
+    await ok('free', 'winter-ow'); await ok('free', 'winter-ow'); await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+    docs.set('printableSettings/limits', { freeDailyLimit: 4, paidDailyLimit: 4 });
+    await ok('free', 'winter-ow'); await ok('free', 'winter-ow'); await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+    assert.deepStrictEqual(slotsFor('free').map((k) => Number(k.split('_').pop())).sort((a, b) => a - b), [1, 2, 3, 4]);
+  });
+  await test('LIMITATION, documented: a limit change reaches only requests that start after it (in-flight requests may use a slot the older limit allowed)', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 6, paidDailyLimit: 6 });
+    let reads = 0; afterSettingsRead = () => { reads += 1; if (reads === 3) docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 }); };
+    const results = await Promise.allSettled(Array.from({ length: 12 }, () => call('free', { id: 'winter-ow' })));
+    const okCount = results.filter((r) => r.status === 'fulfilled').length;
+    assert(okCount >= 2 && okCount <= 6, `between the new and the old limit, never more than the old one (got ${okCount})`);
+    assert.strictEqual(records().length, okCount);
+    assert(results.filter((r) => r.status === 'rejected').every((r) => r.reason.code === 'resource-exhausted'));
+    await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted'); // later requests use the new limit
+  });
+  await test('a retention clean-up of OLD days cannot restore today\'s allowance (slot ids are per day)', async () => {
+    docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 });
+    docs.set('printableDownloads/free_2026-11-01_1', { old: true }); docs.set('printableDownloads/free_2026-11-01_2', { old: true });
+    await ok('free', 'winter-ow'); await ok('free', 'winter-ow'); await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+    docs.delete('printableDownloads/free_2026-11-01_1'); docs.delete('printableDownloads/free_2026-11-01_2'); // what purge may delete
+    await rejects(call('free', { id: 'winter-ow' }), 'resource-exhausted');
+  });
+  await test('REMAINING CASE, documented: once the record exists the download counts even if the response is never received', async () => {
+    const r = await ok('free', 'winter-ow'); assert(r.data); // the client could disconnect here: the record is already written
+    assert.strictEqual(slotsFor('free').length, 1);
   });
 
   console.log('Tracking');
@@ -295,21 +341,19 @@ const test = async (name, fn) => {
     const flag = Object.fromEntries(records().map((r) => [r.uid, r.internal]));
     assert.deepStrictEqual(flag, { plus: true, family: false, free: false });
   });
-  await test('records are kept 12 months (delete-after date) and counters 3 days; no personal data is stored', async () => {
+  await test('records are kept 12 months (delete-after date); no personal data is stored', async () => {
     docs.set('users/pii', { plan: 'free', email: 'teacher@example.com', displayName: 'Ms Example' });
     await callTimed('pii', { id: 'winter-ow' });
-    const r = records()[0]; const c = counterFor('pii')[0];
+    const r = records()[0];
     assert.strictEqual(r.expireAt.__ts, Date.parse('2027-12-02T18:00:00Z'));
-    assert.strictEqual(c.expireAt.__ts, clock + 3 * 86400000);
-    assert.deepStrictEqual(Object.keys(c).sort(), ['count', 'day', 'expireAt', 'uid']);
-    const text = JSON.stringify([r, c]);
+    const text = JSON.stringify(r);
     assert(!/teacher|Example|@|student|name/i.test(text), text);
   });
   await test('downloads never touch the user record, so they use no saved-activity or assessment credit', async () => {
     const before = JSON.stringify(docs.get('users/free'));
     for (let i = 0; i < 5; i += 1) await ok('free', 'winter-ow');
     assert.strictEqual(JSON.stringify(docs.get('users/free')), before);
-    assert(writes.every((w) => w.startsWith('printableDownloads/') || w.startsWith('printableDownloadCounters/')), writes.join());
+    assert(writes.every((w) => w.startsWith('printableDownloads/')), writes.join());
     assert.strictEqual(docs.has('users/brandNew'), false);
     await ok('brandNew', 'winter-ow'); assert.strictEqual(docs.has('users/brandNew'), false, 'no user record is created');
   });
