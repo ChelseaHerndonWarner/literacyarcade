@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// FOR LOCAL EMULATOR TESTS ONLY (see firebase.e2e.json). The live project does not use Firebase
+// Storage: printables are kept in a private Cloud Storage bucket that is not linked to Firebase.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

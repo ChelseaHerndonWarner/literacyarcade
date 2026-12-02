@@ -1,12 +1,13 @@
 const { onDocumentWritten, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { FieldPath, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { logger } = require('firebase-functions');
 const { computeCreateDecision, computeDeleteSeed, isEditLocked } = require('./activity-credits');
 const { buildPublicFields } = require('./public-share');
 const { effectivePlan, isPaidPlan } = require('./entitlements');
 const { createPlanSync } = require('./plan-sync');
+const { BUCKET_NAME, SERVICE_ACCOUNT, createPrintableDownloadHandler } = require('./printable-download');
 const admin = require('firebase-admin');
 
 admin.initializeApp();
@@ -539,4 +540,19 @@ exports.cleanupSharedLinksOnActivityDelete = onDocumentDeleted(
     if (count > 0) await batch.commit();
     logger.info('Cleaned up shared links for deleted activity.', { uid, activityId, count });
   }
+);
+
+// Printable Library downloads: sign-in and Plus entitlement are verified here, then the PDF is
+// read from private Storage and returned directly (see printable-download.js).
+exports.getPrintableDownload = onCall(
+  { maxInstances: 10, concurrency: 10, serviceAccount: SERVICE_ACCOUNT },
+  createPrintableDownloadHandler({
+    db,
+    getBucket: () => admin.storage().bucket(BUCKET_NAME),
+    HttpsError,
+    logger,
+    FieldValue,
+    Timestamp,
+    FieldPath,
+  })
 );
