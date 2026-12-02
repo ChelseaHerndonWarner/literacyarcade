@@ -528,7 +528,7 @@
     <section class="hero" aria-labelledby="libraryTitle">
       <div class="container">
         <h1 class="hero-title" id="libraryTitle">Find Your Next Literacy Printable</h1>
-        <p class="hero-sub">Browse reading and spelling worksheets by skill, activity type, and season.</p>
+        <p class="hero-sub">Explore printable literacy resources by skill, activity type, and season.</p>
 
         <div class="search-box" role="search">
           <span class="search-icon" aria-hidden="true">
@@ -798,7 +798,7 @@
       const image = large ? resource.preview || resource.thumbnail : resource.thumbnail;
       if (!image) return placeholderSheet(resource);
       // The card button already has a spoken label; only the large preview needs alt text.
-      const alt = large ? escapeHtml(`Worksheet preview: ${resource.title}. ${resource.subtitle || ''}`) : '';
+      const alt = large ? escapeHtml(`Printable preview: ${resource.title}. ${resource.subtitle || ''}`) : '';
       return `<img class="sheet" src="${escapeHtml(image)}" alt="${alt}" width="850" height="1100" decoding="async">`;
     }
 
@@ -858,10 +858,10 @@
             ${resource.subtitle ? `<p class="preview-subtitle">${escapeHtml(resource.subtitle)}</p>` : ''}
             <p class="preview-desc">${escapeHtml(resource.description || '')}</p>
             ${resource.pages > 1 ? `<p class="preview-note">This printable has ${resource.pages} pages. The preview shows page 1 only; the PDF you download includes all ${resource.pages} pages.</p>` : ''}
-            <ul class="preview-meta" aria-label="Worksheet details">
+            <ul class="preview-meta" aria-label="Printable details">
               ${chips.map((chip) => `<li>${escapeHtml(chip)}</li>`).join('')}
             </ul>
-            ${resource.isSample ? '<p class="preview-note">This is not a finished worksheet. The real page preview will appear here, and every finished PDF will carry Literacy Arcade branding and literacyarcade.com.</p>' : ''}
+            ${resource.isSample ? '<p class="preview-note">This is not a finished printable. The real page preview will appear here, and every finished PDF will carry Literacy Arcade branding and literacyarcade.com.</p>' : ''}
             <div class="preview-download-wrap">
               <button type="button" class="preview-download" ${canDownload(resource) ? `data-download="${escapeHtml(resource.id)}"` : 'disabled'}>Download PDF</button>
               <p class="preview-status" id="downloadStatus" role="status">${escapeHtml(accessNote)}</p>
