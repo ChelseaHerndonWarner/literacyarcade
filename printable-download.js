@@ -25,6 +25,10 @@ export function downloadErrorMessage(error) {
       return 'Please sign in again to download this PDF.';
     case 'functions/permission-denied':
       return 'This printable requires Plus or Plus Family.';
+    case 'functions/resource-exhausted':
+      return 'You have reached today\'s download limit. Please try again tomorrow.';
+    case 'functions/aborted':
+      return 'Many downloads were started at once. Please try again in a moment.';
     case 'functions/not-found':
       return 'This PDF is not available for download yet.';
     default:

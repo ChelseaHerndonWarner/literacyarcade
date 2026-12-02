@@ -44,6 +44,13 @@ const MAX_CONFIGURED_LIMIT = 10000;
 const RETENTION_MONTHS = 12;
 const COUNTER_KEEP_DAYS = 3;
 const SOURCES = new Set(['stripe', 'manual', 'none']);
+// Several requests for one account at the same instant contend for its counter document. Firestore then aborts the
+// losers of a transaction (gRPC code 10, "Too much contention"). That is not a failure of the limit, so each request
+// retries with a short random delay; the limit is checked again on every attempt. If the counter stays busy the
+// request is refused with a clear, retryable error (never an internal error, never counted).
+const MAX_TRANSACTION_ATTEMPTS = 8;
+const isContention = (error) => error?.code === 10 || /\bABORTED\b|too much contention/i.test(String(error?.message || ''));
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function isValidPrintableId(id) {
   // "answer" is refused so an answer key can never be requested, even if uploaded by mistake.
@@ -74,7 +81,7 @@ function addMonths(ms, months) {
 }
 
 // Dependencies are passed in so the access rules can be tested without Firebase.
-function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, FieldValue, Timestamp, now = () => Date.now() }) {
+function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, FieldValue, Timestamp, now = () => Date.now(), sleep = defaultSleep }) {
   return async function getPrintableDownload(request) {
     const uid = request.auth?.uid;
     if (!uid || request.auth.token?.firebase?.sign_in_provider === 'anonymous') {
@@ -136,7 +143,7 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
     const recordRef = db.collection('printableDownloads').doc();
     const source = SOURCES.has(userData?.planSource) ? userData.planSource : 'none';
 
-    await db.runTransaction(async (tx) => {
+    const countAndRecord = () => db.runTransaction(async (tx) => {
       const [counterSnap, settingsSnap, internalSnap] = await Promise.all([tx.get(counterRef), tx.get(settingsRef), tx.get(internalRef)]);
       const limits = readLimits(settingsSnap.exists ? settingsSnap.data() : undefined);
       const limit = paid ? limits.paid : limits.free;
@@ -162,6 +169,21 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
       });
     });
 
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await countAndRecord();
+        break;
+      } catch (error) {
+        if (error instanceof HttpsError) throw error; // the daily limit, decided inside the transaction: never retried
+        if (!isContention(error)) throw error; // a genuine failure: not hidden, not retried
+        if (attempt >= MAX_TRANSACTION_ATTEMPTS) {
+          logger.warn('Printable download counter stayed busy; request refused.', { uid, id });
+          throw new HttpsError('aborted', 'Too many downloads were started at once. Please try again in a moment.', { reason: 'busy' });
+        }
+        await sleep(Math.round((30 + Math.random() * 90) * attempt));
+      }
+    }
+
     const [contents] = await file.download();
     logger.info('getPrintableDownload', { uid, id, access, membership: plan });
     return {
@@ -174,6 +196,8 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
 
 module.exports = {
   BUCKET_NAME,
+  MAX_TRANSACTION_ATTEMPTS,
+  isContention,
   SERVICE_ACCOUNT,
   DEFAULT_LIMITS,
   MAX_PDF_BYTES,

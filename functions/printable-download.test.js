@@ -13,11 +13,15 @@ let lock = Promise.resolve();
 const SERVER_TIME = { __serverTime: true };
 const snap = (path) => ({ exists: docs.has(path), data: () => docs.get(path), id: path.split('/').pop() });
 const ref = (path) => ({ path, get: async () => snap(path) });
+let txFailures = []; // errors to throw from the next runTransaction calls, to model Firestore contention
+let txCalls = 0;
 const fakeDb = {
   collection: (name) => ({
     doc: (id) => ref(`${name}/${id ?? `auto${(autoId += 1)}`}`),
   }),
   async runTransaction(fn) {
+    txCalls += 1;
+    if (txFailures.length) throw txFailures.shift();
     const run = lock.then(async () => {
       const pending = [];
       const result = await fn({
@@ -88,7 +92,7 @@ Module._load = origLoad;
 // The real handler built with a controllable clock, to test day changes.
 let clock = Date.parse('2026-12-02T18:00:00Z'); // noon in Chicago
 const timed = pd.createPrintableDownloadHandler({
-  db: fakeDb, getBucket: () => fakeBucket, HttpsError, logger: stubs['firebase-functions'].logger, FieldValue, Timestamp, now: () => clock,
+  db: fakeDb, getBucket: () => fakeBucket, HttpsError, logger: stubs['firebase-functions'].logger, FieldValue, Timestamp, now: () => clock, sleep: async () => {},
 });
 
 const auth = (uid, provider = 'google.com') => ({ uid, token: { firebase: { sign_in_provider: provider } } });
@@ -106,7 +110,7 @@ const freePdf = Buffer.from('%PDF-1.7 free worksheet');
 const plusPdf = Buffer.from('%PDF-1.7 plus worksheet');
 let passed = 0;
 const test = async (name, fn) => {
-  docs.clear(); writes.length = 0; storageTouched.length = 0; logs.length = 0; objects.clear(); tokens.clear(); clock = Date.parse('2026-12-02T18:00:00Z');
+  txFailures = []; txCalls = 0; docs.clear(); writes.length = 0; storageTouched.length = 0; logs.length = 0; objects.clear(); tokens.clear(); clock = Date.parse('2026-12-02T18:00:00Z');
   docs.set('users/free', { plan: 'free', activitiesCreated: 5, assessmentUses: 5 });
   docs.set('users/plus', { plan: 'plus', planSource: 'stripe', activitiesCreated: 2 });
   docs.set('users/family', { plan: 'family', planSource: 'manual' });
@@ -246,6 +250,28 @@ const test = async (name, fn) => {
     objects.set('printables/winter-ow.pdf', freePdf); tokens.set('printables/winter-ow.pdf', { firebaseStorageDownloadTokens: 'abc' }); await rejects(call('free', { id: 'winter-ow' }), 'failed-precondition');
     assert.deepStrictEqual([records().length, counterFor('free').length], [0, 0]);
     tokens.clear(); await ok('free', 'winter-ow'); await ok('free', 'winter-ow');
+  });
+
+  await test('Firestore contention is retried, so a request that merely lost the race still succeeds and is counted once', async () => {
+    const contention = () => Object.assign(new Error('10 ABORTED: Too much contention on these documents. Please try again.'), { code: 10 });
+    txFailures = [contention(), contention(), contention()];
+    const r = await callTimed('free', { id: 'winter-ow' }); assert.strictEqual(r.contentType, 'application/pdf');
+    assert.deepStrictEqual([txCalls, records().length, counterFor('free')[0].count], [4, 1, 1]);
+  });
+  await test('contention that never clears is refused with a clear retryable error, not an internal error, and nothing is counted', async () => {
+    txFailures = Array.from({ length: 20 }, () => Object.assign(new Error('10 ABORTED: Too much contention'), { code: 10 }));
+    const e = await rejects(callTimed('free', { id: 'winter-ow' }), 'aborted');
+    assert.strictEqual(e.details.reason, 'busy'); assert(e instanceof HttpsError);
+    assert.deepStrictEqual([txCalls, records().length, counterFor('free').length], [pd.MAX_TRANSACTION_ATTEMPTS, 0, 0]);
+  });
+  await test('real failures are not hidden or retried, and the daily limit is never retried', async () => {
+    txFailures = [Object.assign(new Error('14 UNAVAILABLE: backend down'), { code: 14 })];
+    try { await callTimed('free', { id: 'winter-ow' }); assert.fail('expected an error'); } catch (e) { assert(!(e instanceof HttpsError) && e.code === 14, 'the original error passes through (the platform reports INTERNAL)'); }
+    assert.strictEqual(txCalls, 1);
+    docs.set('printableSettings/limits', { freeDailyLimit: 1, paidDailyLimit: 1 }); txCalls = 0;
+    await callTimed('free', { id: 'winter-ow' }); await rejects(callTimed('free', { id: 'winter-ow' }), 'resource-exhausted');
+    assert.strictEqual(txCalls, 2, 'one transaction per request: the refusal was not retried');
+    assert.strictEqual(pd.isContention(Object.assign(new Error('x'), { code: 10 })) && !pd.isContention(new Error('Daily limit')) && !pd.isContention(Object.assign(new Error('x'), { code: 14 })), true);
   });
 
   console.log('Tracking');
