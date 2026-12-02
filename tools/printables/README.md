@@ -23,6 +23,10 @@ Owner tool: `tools/printables/printables.js`. **Every command is a dry run** (re
    which repeats the PDF match and refuses on any problem.
 7. **Check as a member**: sign in, open the card, download it; the daily limits and download record apply.
 
+## Standard descriptions
+Silly Stories resources always use this description (no plot summaries): "Practice parts of speech by filling in the blanks with nouns, verbs, adjectives, and more to create a silly story."
+Multi-page printables show page 1 only in the watermarked preview, and the preview dialog says so ("This printable has N pages…"). Browsing every page of a preview is a possible future enhancement.
+
 ## Everyday changes (take effect at once, no deployment)
 | Task | Command |
 |---|---|

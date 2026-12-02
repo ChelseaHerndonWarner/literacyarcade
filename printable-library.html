@@ -842,6 +842,7 @@
         resource.skillDetail || resource.skill,
         labelFor(PRINTABLE_LIBRARY_TYPES, resource.type),
         resource.theme === 'none' ? '' : themeLabel(resource),
+        resource.pages > 1 ? `${resource.pages} pages` : '',
       ].filter(Boolean);
       // Free needs no badge here; Plus and sample placeholders stay marked.
       const tags = [
@@ -856,6 +857,7 @@
             <h2 class="preview-title" id="previewTitle">${escapeHtml(resource.title)}</h2>
             ${resource.subtitle ? `<p class="preview-subtitle">${escapeHtml(resource.subtitle)}</p>` : ''}
             <p class="preview-desc">${escapeHtml(resource.description || '')}</p>
+            ${resource.pages > 1 ? `<p class="preview-note">This printable has ${resource.pages} pages. The preview shows page 1 only; the PDF you download includes all ${resource.pages} pages.</p>` : ''}
             <ul class="preview-meta" aria-label="Worksheet details">
               ${chips.map((chip) => `<li>${escapeHtml(chip)}</li>`).join('')}
             </ul>

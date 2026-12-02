@@ -13,4 +13,8 @@ assert.deepStrictEqual([r.thumbnail, r.preview], ['images/printables/winter-ow-t
 assert(!('pdf' in r)); assert.strictEqual(r.isSample, false);
 assert.deepStrictEqual(card('a-b', { ...good, theme: ['nonsense'], skillArea: 'nope', type: 'nope' }).theme, 'none');
 assert.strictEqual(card('a-b', { ...good, title: 'x'.repeat(500) }).title.length, 120);
+assert.strictEqual(card('a-b', { ...good, pages: 2 }).pages, 2);
+for (const pages of [undefined, 0, 21, 1.5, '2', null]) assert.strictEqual(card('a-b', { ...good, pages }).pages, 1, String(pages));
+assert.strictEqual(card('a-b', { ...good, skillArea: 'parts-of-speech', type: 'silly-story' }).type, 'silly-story');
+assert.strictEqual(card('a-b', { ...good, skillArea: 'parts-of-speech' }).skillArea, 'parts-of-speech');
 console.log('printable catalog: all checks passed');

@@ -4,7 +4,8 @@
 //
 //   node tools/printables/printables.js add <id> --title "..." --skill-area vowel-teams --skill "..." \
 //        --type color-by-sound --theme winter,christmas --access free|plus --description "..." \
-//        [--subtitle "..."] [--skill-detail "..."] [--search "ow,snow,cow"] [--order 10]
+//        [--subtitle "..."] [--skill-detail "..."] [--search "ow,snow,cow"] [--order 10] [--pages 2]
+//        (--pages: how many pages the student PDF has, from the make-previews.js output; previews always show page 1 only)
 //        (creates an UNPUBLISHED catalog entry; refuses to overwrite an existing one)
 //   node tools/printables/printables.js set-access <id> free|plus
 //   node tools/printables/printables.js check <id> --pdf <student.pdf> --access free|plus [--live]
@@ -93,7 +94,9 @@ function pdfFacts(file) {
   const bytes = fs.readFileSync(file);
   if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') fail(`${file} is not a PDF`);
   if (bytes.length > 7 * 1024 * 1024) fail('the PDF is larger than 7 MB, which the download function will not deliver');
-  return { size: bytes.length, md5: crypto.createHash('md5').update(bytes).digest('base64'), sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+  const counts = bytes.toString('latin1').match(/\/Count\s+(\d+)/g); // present only when the page tree is not compressed
+  const pages = counts ? Math.max(...counts.map((c) => Number(c.replace(/\D/g, '')))) : null;
+  return { pages, size: bytes.length, md5: crypto.createHash('md5').update(bytes).digest('base64'), sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
 }
 
 // Compares the local PDF with the uploaded one (and the catalog entry) so a worksheet cannot be published with the wrong file.
@@ -104,6 +107,7 @@ async function liveChecks({ id, pdf, access, db, bucketInfo, log }) {
   else {
     const c = catalog.data();
     for (const f of need) if (!c[f] || (typeof c[f] === 'string' && !c[f].trim())) problems.push(`the catalog entry is missing ${f}`);
+    if (pdf.pages !== null && (c.pages || 1) !== pdf.pages) problems.push(`the catalog says ${c.pages || 1} page(s) but the PDF has ${pdf.pages} (set --pages ${pdf.pages})`);
     if ((c.access === 'free' ? 'free' : 'plus') !== access) problems.push(`the catalog says ${c.access === 'free' ? 'free' : 'plus'} but --access is ${access}`);
     log(`  catalog: "${c.title}"${c.subtitle ? ` / "${c.subtitle}"` : ''} | ${c.skill} | ${c.type} | ${[].concat(c.theme || 'none').join(',')} | ${c.access || '(no access: Plus)'} | published=${c.published === true} disabled=${c.disabled === true}`);
     log(`  description: ${c.description || '(none)'}`);
@@ -148,6 +152,7 @@ const listOf = (value, allowed, name) => {
 };
 const idArg = (value) => { if (!ID.test(value || '') || value.length > 80 || value.includes('answer')) fail('the printable id must be lower-case letters, digits and hyphens (no "answer")'); return value; };
 const accessArg = (value) => { if (value !== 'free' && value !== 'plus') fail('access must be exactly "free" or "plus"'); return value; };
+const pagesArg = (value) => { const n = Number(value); if (!Number.isInteger(n) || n < 1 || n > 20) fail('--pages must be a whole number from 1 to 20 (the number of pages in the student PDF)'); return n; };
 const limitArg = (value, name) => { const n = Number(value); if (!Number.isInteger(n) || n < 1 || n > 10000) fail(`--${name} must be a whole number from 1 to 10000`); return n; };
 
 // Each command returns { ops: [{ op, path, data, note }] } describing the writes it would make.
@@ -164,6 +169,7 @@ function plan(command, positional, flags, ctx) {
         skillArea: listOf(flags['skill-area'], t.skills, 'skill-area')[0],
         skill: text(flags.skill, 'skill', 160, true),
         skillDetail: text(flags['skill-detail'], 'skill-detail', 120),
+        pages: flags.pages === undefined ? undefined : pagesArg(flags.pages),
         type: listOf(flags.type, t.types, 'type')[0],
         theme: listOf(flags.theme || 'none', t.themes, 'theme'),
         description: text(flags.description, 'description', 400, true),
@@ -238,7 +244,7 @@ async function run(argv, ctx = {}) {
     let pdf = null;
     try { pdf = pdfFacts(check.pdf); } catch (error) { problems.push(error.message); }
     log(`CHECK ${check.id} (${check.access}) — reads only, changes nothing`);
-    if (pdf) log(`  student PDF: ${pdf.size} bytes, sha256 ${pdf.sha256.slice(0, 16)}…, md5 ${pdf.md5}`);
+    if (pdf) log(`  student PDF: ${pdf.pages === null ? 'page count not readable here (confirm it from the make-previews.js output)' : `${pdf.pages} page(s)`}, ${pdf.size} bytes, sha256 ${pdf.sha256.slice(0, 16)}…, md5 ${pdf.md5}`);
     log(`  preview images: ${['thumb', 'preview'].map((k) => `${check.id}-${k}.png`).join(', ')} (size and watermark checked)`);
     if (check.live && pdf) {
       const env2 = ctx.env || process.env;

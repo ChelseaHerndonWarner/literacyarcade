@@ -16,7 +16,7 @@
 // watermarked preview. Never put a PDF path or URL in the catalog or in this repository.
 //
 // Catalog fields (printables/<id>): title, subtitle (optional), skillArea, skill, skillDetail (optional),
-// type, theme (id or list of ids), description, searchTerms (list), access ('free' | 'plus'), published
+// type, theme (id or list of ids), pages (1 to 20; the preview always shows page 1 only), description, searchTerms (list), access ('free' | 'plus'), published
 // (true to show), disabled (true to hide and stop downloads), order (optional number, lower first).
 // Access control is enforced by the getPrintableDownload Cloud Function; the badge here is display only.
 
@@ -28,6 +28,7 @@ const PRINTABLE_LIBRARY_SKILLS = [
   { id: 'vowel-teams', label: 'Vowel Teams' },
   { id: 'r-controlled', label: 'R-Controlled Vowels' },
   { id: 'heart-words', label: 'Heart Words' },
+  { id: 'parts-of-speech', label: 'Parts of Speech' },
 ];
 
 const PRINTABLE_LIBRARY_TYPES = [
@@ -37,6 +38,7 @@ const PRINTABLE_LIBRARY_TYPES = [
   { id: 'trace-write', label: 'Trace & Write' },
   { id: 'read-match', label: 'Read & Match' },
   { id: 'roll-read', label: 'Roll & Read' },
+  { id: 'silly-story', label: 'Silly Story' },
 ];
 
 const PRINTABLE_LIBRARY_THEMES = [
@@ -74,6 +76,7 @@ function printableFromCatalog(id, data) {
     theme: themes.length > 1 ? themes : (themes[0] || 'none'),
     // Anything other than exactly 'free' is shown as Plus, matching the download function.
     plan: data.access === 'free' ? 'free' : 'plus',
+    pages: Number.isInteger(data.pages) && data.pages >= 1 && data.pages <= 20 ? data.pages : 1,
     isSample: false,
     thumbnail: `images/printables/${id}-thumb.png`,
     preview: `images/printables/${id}-preview.png`,

@@ -137,6 +137,19 @@ const ADD = ['add', 'winter-sort-ow', '--title', 'Winter Sort', '--skill-area', 
     store.set('printables/chk', { title: 'Check Me', access: 'plus' }); r = await run(['check', 'chk', '--pdf', PDF, '--access', 'plus', '--live'], ctx({ db: fakeDb, env: emu })); assert.strictEqual(r.ready, false);
     await rejects(run(['check', 'chk', '--pdf', PDF, '--access', 'plus', '--live'], ctx({ db: fakeDb })), /refusing: --live reads the real/);
   });
+  await test('add stores --pages (1 to 20) and check compares it with a readable PDF page count', async () => {
+    await rejects(run([...ADD.map((v) => (v === 'winter-sort-ow' ? 'pages-test' : v)), '--pages', '0'], ctx()), /--pages must be a whole number/);
+    await rejects(run([...ADD.map((v) => (v === 'winter-sort-ow' ? 'pages-test' : v)), '--pages', '21'], ctx()), /--pages/);
+    const r = await run([...ADD.map((v) => (v === 'winter-sort-ow' ? 'pages-test' : v)), '--pages', '2'], ctx({ db: neverDb })); assert.strictEqual(r.ops[0].data.pages, 2);
+    const two = path.join(root, 'Two_Page_student.pdf'); fs.writeFileSync(two, '%PDF-1.7\n1 0 obj << /Type /Pages /Count 2 /Kids [2 0 R 3 0 R] >> endobj\n');
+    const md5 = crypto.createHash('md5').update(fs.readFileSync(two)).digest('base64'); uploaded = { exists: true, size: 50, md5Hash: md5 };
+    png('pages-test-thumb.png', 300, 388, 'plus'); png('pages-test-preview.png', 600, 776, 'plus');
+    store.set('printables/pages-test', { title: 'Two Pages', skillArea: 'cvc', skill: 'x', type: 'word-sort', description: 'd', access: 'plus', pages: 2, published: false });
+    let c = await run(['check', 'pages-test', '--pdf', two, '--access', 'plus', '--live'], ctx({ db: fakeDb, env: emu })); assert.strictEqual(c.ready, true);
+    store.set('printables/pages-test', { title: 'Two Pages', skillArea: 'cvc', skill: 'x', type: 'word-sort', description: 'd', access: 'plus', published: false }); // pages missing = 1
+    c = await run(['check', 'pages-test', '--pdf', two, '--access', 'plus', '--live'], ctx({ db: fakeDb, env: emu })); assert.strictEqual(c.ready, false); assert(logs.join('\n').includes('the PDF has 2'));
+    uploaded = { exists: true, size: 22, md5Hash: MD5 };
+  });
   await test('list only reads', async () => {
     const lines = []; await run(['list'], { root, log: (m) => lines.push(m), env: emu, db: fakeDb });
     assert(lines.some((l) => l.startsWith('winter-sort-ow')));
