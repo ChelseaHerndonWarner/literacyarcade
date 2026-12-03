@@ -182,7 +182,7 @@
 
   function openPopup() {
     if (isOpen || isSuppressed()) return;
-    // Another promo popup (wwq-promo.js) was already shown this page view: never stack two popups.
+    // Another promo popup (printable-library-promo.js) was already shown this page view: never stack two popups.
     if (window.laPromoPopupShownThisView) return;
     isOpen = true;
     previousActiveElement = document.activeElement;
