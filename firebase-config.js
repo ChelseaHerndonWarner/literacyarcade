@@ -10,9 +10,6 @@ import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebas
 // Cloud Functions (callable)
 import { getFunctions } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
-// Analytics (optional)
-import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
-
 const firebaseConfig = {
   apiKey: "AIzaSyAxgYnqWYGAF8vgKeTfliDY76jRqVYy7_w",
   authDomain: "literacy-arcade.firebaseapp.com",
@@ -31,14 +28,9 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const functions = getFunctions(app);
 
-// Skip Firebase Analytics on shared student links. Same rule as Google Analytics and Clarity: the
-// parameter list lives in shared-link-guard.js (activity, la_share, share, shareId). Pages that do
-// not load that script fall back to the identical list below (tests keep the two in sync).
-const SHARED_LINK_PARAMS = ['activity', 'la_share', 'share', 'shareId'];
-const isSharedActivityMode = window.LiteracyArcadeSharedLink
-  ? window.LiteracyArcadeSharedLink.isShared()
-  : SHARED_LINK_PARAMS.some((name) => new URLSearchParams(window.location.search).has(name));
-const analytics = isSharedActivityMode ? null : getAnalytics(app);
+// Firebase Analytics is intentionally NOT initialised. All website analytics go to one Google Analytics property through
+// site-analytics.js (production only, never on shared student links). measurementId stays in the config above so turning
+// Firebase Analytics back on, if ever wanted, is a one-line change; it would create a second collector, so do not.
 
 // Export services
 export { auth, db, functions };

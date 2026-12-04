@@ -27,14 +27,9 @@
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-CL8QW5CGB2"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-CL8QW5CGB2');
-  </script>
+  <script src="shared-link-guard.js"></script>
+  <!-- Google Analytics (site-analytics.js): production only, never on shared student links -->
+  <script src="site-analytics.js"></script>
   <script src="clarity-optout.js"></script>
   <script type="text/javascript">
     if (!window.__laNoClarity) (function(c,l,a,r,i,t,y){
