@@ -332,8 +332,8 @@ const setSub = (uid, id, status, price = PRICE.plus, extra = {}) => waitForSync(
     await expectStatus(f, PLUS, 'PERMISSION_DENIED');
     for (const [u, membership, source, access, internal, id] of [[f, 'free', 'none', 'free', false, FREE], [p, 'plus', 'stripe', 'plus', false, PLUS], [fam, 'family', 'manual', 'plus', false, PLUS], [t, 'plus', 'none', 'plus', true, PLUS]]) {
       const r = await recordsOf(u.uid); assert.strictEqual(r.length, 1, membership);
-      assert.deepStrictEqual(Object.keys(r[0]).sort(), ['access', 'at', 'expireAt', 'internal', 'membership', 'printableId', 'source', 'uid']);
-      assert.deepStrictEqual([r[0].membership, r[0].source, r[0].access, r[0].internal, r[0].printableId], [membership, source, access, internal, id]);
+      assert.deepStrictEqual(Object.keys(r[0]).sort(), ['access', 'at', 'expireAt', 'internal', 'kind', 'membership', 'printableId', 'source', 'uid']);
+      assert.deepStrictEqual([r[0].membership, r[0].source, r[0].access, r[0].internal, r[0].printableId, r[0].kind], [membership, source, access, internal, id, 'student']);
       const months = (r[0].expireAt.toMillis() - r[0].at.toMillis()) / 864e5; assert(months > 364 && months < 367, `delete-after is ${months} days`);
       assert(!/must-not-be-copied|Private Name/.test(JSON.stringify(r)));
     }
@@ -447,6 +447,7 @@ const setSub = (uid, id, status, price = PRICE.plus, extra = {}) => waitForSync(
     await expectStatus(p, KEYED, 'RESOURCE_EXHAUSTED'); // 3rd student download over the limit of 2
     await expectKey(p, KEYED_FREE).then(() => assert.fail('third key should be over the key limit'), (e) => assert(/RESOURCE_EXHAUSTED/.test(e.message)));
     const recs = await recordsOf(p.uid); assert.deepStrictEqual(recs.map((r) => r.kind).sort(), ['answer-key', 'answer-key', 'student', 'student']);
+    for (const r of recs) assert.deepStrictEqual(Object.keys(r).sort(), ['access', 'at', 'expireAt', 'internal', 'kind', 'membership', 'printableId', 'source', 'uid']);
     assert(recs.every((r) => !/@|name/i.test(JSON.stringify({ ...r, kind: undefined }))));
     assert.strictEqual((await firestoreAs(manualPlus, 'GET', 'printables/keyed-nofile').then((r) => r.status)), 200); // published catalog entries are public (they hold no key path)
     const entry = await firestoreAs(null, 'GET', `printables/${KEYED}`).then((r) => r.json()); assert(!/printable-keys|\.pdf/.test(JSON.stringify(entry)));
