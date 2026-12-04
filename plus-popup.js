@@ -1,15 +1,31 @@
-/* ══ Plus promo popup logic — "Unlock more with Literacy Arcade Plus".
-   Extracted verbatim from index.html's original inline <script> so existing
-   timing/frequency/behavior is unchanged. Shared across every public page
-   that includes the matching markup (id="plusPopupBackdrop" etc.) and
-   plus-popup.css. Uses the same laPlusPopupSuppressUntil localStorage key
-   everywhere, so localStorage (scoped to the site's origin, not per-page)
-   naturally shares dismissal state across all pages that include this
-   script — closing it on one page suppresses it on every other page too. ══ */
+/* ══ Plus promo popup logic — "Unlock More with Literacy Arcade Plus" (version plus_popup_v2).
+   Shared by the landing pages that include the matching markup (id="plusPopupBackdrop" etc.),
+   plus-popup.css and this script with data-la-popup="<page>", e.g.
+     <script defer src="plus-popup.js" data-la-popup="shop"></script>
+   LANDING PAGES ONLY (ALLOWED_PAGES below): home, assessments, build_and_play, fluency, shop, teacher_tools.
+   Never add it to games, active assessments or student-facing activities: a page whose data-la-popup is
+   missing or not in ALLOWED_PAGES does nothing, as a safeguard.
+   Who sees it: signed-out visitors and Free members only. If membership cannot be verified for a signed-in user
+   the popup is NOT shown (fail closed), so a paying member is never shown it by mistake.
+   Frequency: 25 s after load; 7 days after any dismissal, 30 days after clicking "Explore Plus Plans". All pages share
+   the laPlusPopupSuppressUntil localStorage key (per browser), so closing it anywhere suppresses it everywhere.
+   Banner coordination: on a browser session's first landing-page view, while the announcement banner
+   (site-announcement.js, .la-announcement) is showing, the popup waits; it is not locked out, it simply does not
+   open on that view. Later views, or a dismissed banner, behave normally.
+   Tracking: existing GA/Clarity event names are unchanged; every event now also carries popup_location (the page)
+   and popup_version. Bump POPUP_VERSION whenever the wording or behavior changes. ══ */
 (function () {
+  var POPUP_VERSION = 'plus_popup_v2';
+  var ALLOWED_PAGES = ['home', 'assessments', 'build_and_play', 'fluency', 'shop', 'teacher_tools'];
   var STORAGE_KEY = 'laPlusPopupSuppressUntil';
+  var SESSION_VIEWS_KEY = 'laPlusPopupSessionViews';
   var SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+  var THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
   var SHOW_DELAY_MS = 25000;
+
+  var script = document.currentScript;
+  var page = script && script.getAttribute('data-la-popup');
+  if (ALLOWED_PAGES.indexOf(page) === -1) return;
 
   // Fails safely: any localStorage access is wrapped so a blocked or
   // unavailable store (private browsing, disabled storage, etc.) never
@@ -38,18 +54,43 @@
     return Date.now() < until;
   }
 
-  function suppressForSevenDays() {
-    safeSet(STORAGE_KEY, String(Date.now() + SEVEN_DAYS_MS));
+  // Suppress for `ms`; never shortens an existing, longer suppression (e.g. 30 days after a click).
+  function suppressFor(ms) {
+    var until = Date.now() + ms;
+    var existing = parseInt(safeGet(STORAGE_KEY), 10);
+    if (!isNaN(existing) && existing > until) until = existing;
+    safeSet(STORAGE_KEY, String(until));
+  }
+
+  // Counts landing-page views in this browser session (sessionStorage; no identifiers). Used only for banner coordination.
+  function countSessionView() {
+    try {
+      var n = (parseInt(window.sessionStorage.getItem(SESSION_VIEWS_KEY), 10) || 0) + 1;
+      window.sessionStorage.setItem(SESSION_VIEWS_KEY, String(n));
+      return n;
+    } catch (e) { return 2; } // storage blocked: cannot tell, so do not hold the popup back
+  }
+  var sessionViews = countSessionView();
+
+  // First landing-page view of the session while the announcement banner is showing: let the banner go first.
+  function holdForBanner() {
+    return sessionViews <= 1 && !!document.querySelector('.la-announcement');
   }
 
   function sendEvent(name, params) {
     if (typeof gtag === 'function') {
-      gtag('event', name, params || {});
+      var all = {};
+      Object.keys(params || {}).forEach(function (k) { all[k] = params[k]; });
+      all.popup_location = page;
+      all.popup_version = POPUP_VERSION;
+      gtag('event', name, all);
     }
   }
 
   function sendClarityEvent(name) {
-    if (window.LiteracyArcadeAnalytics) window.LiteracyArcadeAnalytics.track(name);
+    if (window.LiteracyArcadeAnalytics) {
+      window.LiteracyArcadeAnalytics.track(name, { popup_location: page, popup_version: POPUP_VERSION });
+    }
   }
 
   // Best-effort Plus/Plus Family entitlement check, used to skip showing
@@ -58,11 +99,11 @@
   // same-origin dynamic import of firebase-config.js, so pages that don't
   // already use Firebase aren't given a new hard dependency just for this.
   // Mirrors the existing users/{uid}.plan check in plus-download-gate.js
-  // and report-print-gate.js. Any failure (not signed in, offline, no
-  // Firebase on this page, timeout, etc.) resolves to "not entitled" so
-  // the popup still shows exactly as it always has — this only ever
-  // suppresses it, never blocks it from showing.
-  function isPlusEntitled() {
+  // and report-print-gate.js (the plan logic below is unchanged).
+  // Resolves to 'signed_out' | 'free' | 'paid' | 'unknown'. Only 'signed_out' and 'free' may see the popup:
+  // any failure (offline, blocked scripts, timeout, a read error) resolves to 'unknown' and the popup is NOT shown,
+  // so a paying member is never shown it because verification failed.
+  function membershipState() {
     function withTimeout(promise, ms) {
       return new Promise(function (resolve) {
         var done = false;
@@ -91,7 +132,7 @@
           resolve(null);
         });
       });
-      if (!user) return false;
+      if (!user) return 'signed_out';
 
       var snap = await storeMod.getDoc(storeMod.doc(configMod.db, 'users', user.uid));
       var data = snap.exists() ? snap.data() : {};
@@ -106,9 +147,9 @@
           paid = after === 'plus' || after === 'family';
         }
       }
-      return paid;
+      return paid ? 'paid' : 'free';
     })(), 8000).then(function (result) {
-      return result === true;
+      return (result === 'signed_out' || result === 'free' || result === 'paid') ? result : 'unknown';
     });
   }
 
@@ -209,7 +250,7 @@
     setBackgroundInert(false);
     document.removeEventListener('keydown', trapKeydown, true);
     backdrop.removeEventListener('click', onBackdropClick);
-    suppressForSevenDays();
+    suppressFor(SEVEN_DAYS_MS);
     if (reason) {
       sendEvent('plus_popup_close', { close_method: reason });
       sendClarityEvent('plus_popup_dismiss');
@@ -227,7 +268,7 @@
   ctaLink.addEventListener('click', function () {
     sendEvent('plus_popup_click');
     sendClarityEvent('plus_popup_click');
-    suppressForSevenDays();
+    suppressFor(THIRTY_DAYS_MS);
     // No preventDefault: the link must still navigate to
     // plus-subscriptions.html normally even if analytics is blocked.
   });
@@ -236,8 +277,9 @@
     if (isSuppressed() || isSharedStudentView()) return;
     window.setTimeout(function () {
       if (isSuppressed()) return; // re-check: state may have changed during the delay
-      isPlusEntitled().then(function (entitled) {
-        if (entitled || isSuppressed()) return;
+      if (holdForBanner()) return; // first view of the session with the announcement banner showing: banner goes first
+      membershipState().then(function (state) {
+        if ((state !== 'signed_out' && state !== 'free') || isSuppressed()) return;
         openPopup();
       });
     }, SHOW_DELAY_MS);

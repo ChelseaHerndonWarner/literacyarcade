@@ -1,6 +1,6 @@
 /* ============================================================================
-   Plus promo popup — "Unlock more with Literacy Arcade Plus". Shared across
-   every public page that includes it (see plus-popup.js for the matching
+   Plus promo popup — "Unlock More with Literacy Arcade Plus". Shared across
+   the landing pages that include it (see plus-popup.js for the matching
    behavior). Extracted verbatim from index.html's original inline <style>
    block so existing appearance/behavior is unchanged; uses the same design
    tokens (--white, --ink, --ink-soft, --cream, --border, --radius,
@@ -34,6 +34,8 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-hover);
   padding: 30px 26px 26px;
+  max-height: calc(100vh - 32px); /* checklist makes it taller: scroll on very short screens instead of overflowing */
+  overflow-y: auto;
   font-family: var(--font-body);
   transform: translateY(10px);
   opacity: 0;
@@ -71,6 +73,37 @@
   color: var(--ink-soft);
   line-height: 1.5;
   margin: 0 0 10px;
+}
+/* Scannable benefits checklist (plus_popup_v2). The check marks are decorative. */
+.plus-popup-list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+}
+.plus-popup-list li {
+  position: relative;
+  padding-left: 30px;
+  font-size: .94rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+.plus-popup-list li::before {
+  content: "\2713";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: rgba(46, 196, 182, .2);
+  color: #0b6b62;
+  font-size: .78rem;
+  font-weight: 900;
+  line-height: 21px;
+  text-align: center;
 }
 .plus-popup-support {
   font-size: .84rem;
