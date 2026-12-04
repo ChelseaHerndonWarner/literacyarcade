@@ -182,7 +182,8 @@
 
   function openPopup() {
     if (isOpen || isSuppressed()) return;
-    // Another promo popup (printable-library-promo.js) was already shown this page view: never stack two popups.
+    // Another promo popup was already shown this page view: never stack two popups. (The banner in
+    // site-announcement.js is not a popup, is separate from this logic, and does not set this flag.)
     if (window.laPromoPopupShownThisView) return;
     isOpen = true;
     previousActiveElement = document.activeElement;
