@@ -178,9 +178,31 @@
     return pageEvent(name, params);
   }
 
+  // ── Purchase-path clicks (a click is never a purchase) ───────────────────
+  // State pages declare their program with data-la-state on this script tag; the Letter Box link on the shop is marked data-la-external.
+  var stateProgram = ENUMS.state_program.indexOf(attr('data-la-state')) !== -1 ? attr('data-la-state') : '';
+  function destinationFor(target) {
+    if (!target || !target.closest) return '';
+    if (target.closest('a[href^="https://educationfreedom.texas.gov/"]')) return 'portal'; // Texas TEFA portal
+    if (target.closest('[data-invoice-trigger]')) return 'email_request'; // invoice request (AL, AR, NH, SC)
+    if (target.closest('.wv-add, #checkoutBtn')) return 'cart'; // West Virginia cart and TheoPay checkout
+    return '';
+  }
+  function onPurchaseClick(e) {
+    try {
+      var external = e.target && e.target.closest && e.target.closest('[data-la-external]');
+      if (external) { event('external_purchase_click', { destination_type: external.getAttribute('data-la-external') }); return; }
+      if (!stateProgram) return;
+      var destination = destinationFor(e.target);
+      if (destination) event('state_purchase_click', { state_program: stateProgram, destination_type: destination });
+    } catch (err) { /* analytics must never affect the page */ }
+  }
+  if (enabled() && document.addEventListener) document.addEventListener('click', onPurchaseClick, true);
+
   window.LiteracyArcadeSite = {
     measurementId: MEASUREMENT_ID,
     isProduction: isProduction,
+    stateProgram: stateProgram,
     enabled: enabled,
     sanitizeUrl: sanitizeUrl,
     event: event,

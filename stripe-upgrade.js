@@ -18,6 +18,21 @@ const PRICE_TO_PLAN = {
   price_1TssAC3PzX3bHrbQg4qIhxOH: 'family',
 };
 
+// Approved analytics plan names (live and test prices). Names only: no prices or revenue are ever sent.
+const PRICE_TO_ANALYTICS_PLAN = {
+  price_1TqmEJ3PzX3bHrbQ2cWDevb5: 'plus_annual',
+  price_1TqY5P4Gz51pZDtQOiymXQZ4: 'plus_annual',
+  price_1TqmEM3PzX3bHrbQh3wylsSF: 'plus_monthly',
+  price_1TqY444Gz51pZDtQmTMOq3Gv: 'plus_monthly',
+  price_1TssAC3PzX3bHrbQg4qIhxOH: 'plus_family_annual',
+};
+function trackPlan(name, priceId) {
+  try {
+    const plan = PRICE_TO_ANALYTICS_PLAN[priceId];
+    if (plan && window.LiteracyArcadeSite) window.LiteracyArcadeSite.event(name, { plan });
+  } catch (error) { /* analytics must never affect checkout */ }
+}
+
 let currentUser = null;
 let currentPlan = 'free';
 let planUnsubscribe = null;
@@ -183,6 +198,7 @@ function watchPlan(user) {
 }
 
 async function startCheckout(button) {
+  trackPlan('plan_select', getButtonPriceId(button));
   if (!currentUser) {
     window.location.href = 'teacher-login.html?returnTo=plus-subscriptions.html';
     return;
@@ -223,6 +239,7 @@ async function startCheckout(button) {
       }
       if (data.url) {
         unsubscribe();
+        trackPlan('begin_checkout', priceId); // Stripe created the checkout; this is not a purchase
         window.location.assign(data.url);
       }
     });
