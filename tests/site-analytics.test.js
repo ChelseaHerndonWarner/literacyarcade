@@ -14,10 +14,11 @@ const GUARD = read('shared-link-guard.js');
 const SITE = read('site-analytics.js');
 const PROD = 'G-CL8QW5CGB2';
 
-function makeEnv({ hostname = 'literacyarcade.com', pathname = '/shop.html', search = '', referrer = '', guard = true, tool = '', toolType = '' } = {}) {
+function makeEnv({ hostname = 'literacyarcade.com', pathname = '/shop.html', search = '', referrer = '', guard = true, tool = '', toolType = '', state = '' } = {}) {
   const appended = [];
-  const attrs = { 'data-la-tool': tool, 'data-la-tool-type': toolType };
-  const document = { referrer, currentScript: { getAttribute: (n) => attrs[n] || null }, head: { appendChild: (el) => appended.push(el.src) }, createElement: () => ({}) };
+  const attrs = { 'data-la-tool': tool, 'data-la-tool-type': toolType, 'data-la-state': state };
+  const listeners = [];
+  const document = { referrer, addEventListener: (t, fn) => listeners.push([t, fn]), currentScript: { getAttribute: (n) => attrs[n] || null }, head: { appendChild: (el) => appended.push(el.src) }, createElement: () => ({}) };
   const window = {
     location: { hostname, search, href: `https://${hostname}${pathname}${search}` },
     document, URL: global.URL, URLSearchParams: global.URLSearchParams, Date
@@ -25,7 +26,7 @@ function makeEnv({ hostname = 'literacyarcade.com', pathname = '/shop.html', sea
   window.window = window;
   const ctx = vm.createContext(window);
   if (guard) vm.runInContext(GUARD, ctx);
-  return { ctx, window, appended, load: () => vm.runInContext(SITE, ctx) };
+  return { ctx, window, appended, listeners, load: () => vm.runInContext(SITE, ctx) };
 }
 const sent = (e) => (e.window.dataLayer || []).map((a) => Array.from(a));
 const plain = (o) => JSON.parse(JSON.stringify(o));
@@ -163,7 +164,7 @@ const NOT_COVERED = ['google7ecca33871b49060.html', 'privacy-policy.html', 'priv
   'terms-of-use.html', 'texas-tefa.html']; // deliberately deferred (legal pages), redirect stub, site verification
 for (const f of pages) {
   const html = read(f);
-  const loaders = (html.match(/<script src="site-analytics\.js"( data-la-tool="[a-z_]+" data-la-tool-type="[a-z_]+")?><\/script>/g) || []).length;
+  const loaders = (html.match(/<script src="site-analytics\.js"( data-la-tool="[a-z_]+" data-la-tool-type="[a-z_]+"| data-la-state="[a-z]{2}")?><\/script>/g) || []).length;
   if (NOT_COVERED.includes(f)) { assert.strictEqual(loaders, 0, `${f}: deliberately not covered`); continue; }
   assert.strictEqual(loaders, 1, `${f}: exactly one analytics loader`);
   assert.ok(html.indexOf('<script src="shared-link-guard.js"></script>') > -1 &&
@@ -289,5 +290,55 @@ assert.strictEqual((td.match(/shareExistingActivity\([^)]*toolType/g) || []).len
     assert.strictEqual(fn(code ? { code } : null), want, String(code)); assert.ok(approved.includes(fn(code ? { code } : null)));
   }
 }
+
+
+// ── 11. PR C: membership and marketing events ─────────────────────────────────
+// Fake click target: matches only the selectors it is given.
+const target = (...sel) => ({ closest: (q) => (sel.some((x) => q.includes(x)) ? { getAttribute: (n) => (n === 'data-la-external' ? 'letterbox_product' : null) } : null) });
+const click = (e, t) => e.listeners.filter(([n]) => n === 'click').forEach(([, fn]) => fn({ target: t }));
+{
+  const e = makeEnv({ pathname: '/texas-efa.html', state: 'tx' }); e.load();
+  click(e, target('educationfreedom.texas.gov'));
+  click(e, target('[data-invoice-trigger]'));
+  click(e, target('.wv-add'));
+  click(e, target('nothing'));
+  assert.deepStrictEqual(plain(events(e)).map(({ name, state_program, destination_type }) => [name, state_program, destination_type]),
+    [['state_purchase_click', 'tx', 'portal'], ['state_purchase_click', 'tx', 'email_request'], ['state_purchase_click', 'tx', 'cart']], 'one event per click, program and destination only');
+  const shop = makeEnv({ pathname: '/shop.html' }); shop.load();
+  click(shop, target('[data-la-external]'));
+  click(shop, target('[data-invoice-trigger]'));
+  assert.deepStrictEqual(plain(events(shop)).map(({ name, destination_type }) => [name, destination_type]), [['external_purchase_click', 'letterbox_product']], 'shop: Letter Box only, no state event');
+  for (const bad of ['tx ', 'XX', 'monthly']) { const b = makeEnv({ state: bad }); b.load(); click(b, target('[data-invoice-trigger]')); assert.strictEqual(events(b).length, 0, `invalid state ${bad}`); }
+  for (const p of ['activity', 'la_share', 'share', 'shareId']) { const sh = makeEnv({ search: `?${p}=x`, state: 'tx' }); sh.load(); assert.strictEqual(sh.listeners.length, 0, `${p}: no listener`); }
+  const lh = makeEnv({ hostname: 'localhost', state: 'tx' }); lh.load(); assert.strictEqual(lh.listeners.length, 0, 'non-production: no listener');
+  const S4 = e.window.LiteracyArcadeSite;
+  assert.strictEqual(S4.event('sign_up', { method: 'google' }), true);
+  assert.strictEqual(S4.event('sign_up', { method: 'email_password', email: 'a@b.c' }), false, 'no email on sign_up');
+  assert.strictEqual(S4.event('plan_select', { plan: 'plus_annual', price: '79' }), false, 'no prices');
+  assert.strictEqual(S4.event('begin_checkout', { plan: 'plus_family_annual' }), true);
+  assert.strictEqual(S4.event('begin_checkout', { plan: 'plus_annual', value: 79, currency: 'USD' }), false, 'no revenue');
+  assert.strictEqual(S4.event('state_purchase_click', { state_program: 'ca', destination_type: 'cart' }), false, 'unknown state');
+}
+// Pages: the seven state pages declare their program; Texas portal links are all covered; shop link marked.
+const STATE_PAGES = { 'texas-efa': 'tx', 'alabama-choose-act': 'al', 'arkansas-efa': 'ar', 'new-hampshire-efa': 'nh', 'south-carolina-estf': 'sc', 'west-virginia-hope-scholarship': 'wv', 'west-virginia-cart': 'wv' };
+for (const [f, st] of Object.entries(STATE_PAGES)) assert.ok(read(f + '.html').includes(`<script src="site-analytics.js" data-la-state="${st}"></script>`), `${f}: ${st}`);
+for (const f of ['alabama-choose-act', 'arkansas-efa', 'new-hampshire-efa', 'south-carolina-estf']) assert.ok(/data-invoice-trigger/.test(read(f + '.html')), `${f}: invoice triggers`);
+assert.ok(/class="btn btn-primary wv-add"/.test(read('west-virginia-hope-scholarship.html')) && /id="checkoutBtn"/.test(read('west-virginia-cart.html')), 'WV cart controls');
+assert.ok(/data-la-external="letterbox_product" href="https:\/\/buy\.stripe\.com\//.test(read('shop.html')), 'shop Letter Box link marked');
+for (const f of pages) { if (!STATE_PAGES[f.replace('.html', '')] && f !== 'shop.html') assert.ok(!/data-la-state|data-la-external/.test(read(f)), `${f}: no stray purchase attributes`); }
+// Checkout: every configured price maps to an approved plan; events fire at the right moments.
+const su = read('stripe-upgrade.js');
+for (const m of su.matchAll(/(price_[A-Za-z0-9]+): '(plus|family)'/g)) assert.ok(new RegExp(`${m[1]}: '(plus_annual|plus_monthly|plus_family_annual)'`).test(su), `price ${m[1]} has an analytics plan`);
+for (const price of read('plus-subscriptions.html').match(/data-(?:test-)?price-id="price_[A-Za-z0-9]+"/g)) assert.ok(su.includes(price.split('"')[1]), `${price} mapped`);
+assert.ok(/async function startCheckout\(button\) \{\n  trackPlan\('plan_select'/.test(su), 'plan_select on click');
+assert.ok(/data\.url\) \{\n\s+unsubscribe\(\);\n\s+trackPlan\('begin_checkout', priceId\)/.test(su), 'begin_checkout only once Stripe returns the checkout URL');
+assert.strictEqual((su.match(/trackPlan\('begin_checkout'/g) || []).length, 1);
+assert.ok(!/purchase'/.test(su) && !/value:|currency|revenue/.test(su.replace(/\/\/.*$/gm, '')), 'no purchase or revenue in checkout code');
+// Sign-up: new accounts only.
+const au = read('literacy-arcade-auth.js');
+assert.ok(/getAdditionalUserInfo\(result\)\?\.isNewUser\) trackSignUp\('google'\)/.test(au) && /isNewUser\) trackSignUp\('email_link'\)/.test(au), 'Google and email-link sign-up only when the account is new');
+assert.ok(/createUserWithEmailAndPassword[\s\S]{0,80}trackSignUp\('email_password'\)/.test(au), 'email/password registration');
+assert.strictEqual((au.match(/trackSignUp\('(google|email_password|email_link)'\)/g) || []).length, 3, 'sign_up carries only a literal method name');
+assert.strictEqual((au.match(/trackSignUp\(/g) || []).length, 4, 'definition plus three call sites; ordinary sign-in never reports');
 
 console.log('site-analytics: all checks passed');

@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   fetchSignInMethodsForEmail,
+  getAdditionalUserInfo,
   isSignInWithEmailLink,
   onAuthStateChanged,
   sendPasswordResetEmail,
@@ -83,6 +84,11 @@ export function getPostLoginDestination() {
   return 'teacher-dashboard.html';
 }
 
+// A brand-new account only (never an ordinary login). Method name only: no email, name or id is sent.
+function trackSignUp(method) {
+  try { if (window.LiteracyArcadeSite) window.LiteracyArcadeSite.event('sign_up', { method }); } catch (error) { /* analytics must never affect sign-in */ }
+}
+
 export async function recordUserProfile(user) {
   if (!user) return;
   try {
@@ -105,6 +111,7 @@ export async function recordUserProfile(user) {
 
 export async function signInWithGoogleProvider() {
   const result = await signInWithPopup(auth, googleProvider);
+  if (getAdditionalUserInfo(result)?.isNewUser) trackSignUp('google');
   await recordUserProfile(result.user);
   return result.user;
 }
@@ -119,6 +126,7 @@ export async function signInWithEmailPassword(email, password) {
 export async function createEmailPasswordAccount(email, password) {
   const cleanEmail = String(email || '').trim();
   const result = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  trackSignUp('email_password');
   await recordUserProfile(result.user);
   return result.user;
 }
@@ -217,6 +225,7 @@ export async function completeEmailMagicLink(url = window.location.href, emailOv
   const email = String(emailOverride || localStorage.getItem(EMAIL_STORAGE_KEY) || '').trim();
   if (!email) return { needsEmail: true };
   const result = await signInWithEmailLink(auth, email, url);
+  if (getAdditionalUserInfo(result)?.isNewUser) trackSignUp('email_link');
   localStorage.removeItem(EMAIL_STORAGE_KEY);
   await recordUserProfile(result.user);
   return { user: result.user };
