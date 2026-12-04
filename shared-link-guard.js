@@ -5,15 +5,15 @@
    those URLs Google Analytics and Microsoft Clarity are never loaded at all (not just muted).
    Ordinary visits to the same pages are still measured, so aggregate game and tool popularity works.
 
-   Load this script FIRST in <head>, before the analytics calls:
+   Load this script FIRST in <head>, before the analytics scripts:
      <script src="shared-link-guard.js"></script>
-     <script>window.LiteracyArcadeSharedLink && LiteracyArcadeSharedLink.loadGoogleTag('G-XXXX');</script>
+     <script src="site-analytics.js"></script>                       (Google Analytics: see that file)
      <script src="clarity-optout.js"></script>
-     <script>window.LiteracyArcadeSharedLink && LiteracyArcadeSharedLink.loadClarity('xxxx');</script>
-   If this file ever fails to load, the calls above do nothing (analytics fail closed).
+     <script>window.LiteracyArcadeSharedLink && LiteracyArcadeSharedLink.loadClarity('xxxx');</script>   (game pages)
+   If this file ever fails to load, the analytics scripts do nothing (fail closed).
 
    Keep the parameter list in sync with plus-popup.js (promo exclusion) and share-activity.js;
-   tests/shared-link-guard.test.js checks they agree. firebase-config.js reads isShared() from here. */
+   tests/shared-link-guard.test.js checks they agree. site-analytics.js reads isShared() and params from here. */
 (function () {
   var PARAMS = ['activity', 'la_share', 'share', 'shareId'];
   var shared = false;
@@ -27,19 +27,6 @@
   window.LiteracyArcadeSharedLink = {
     params: PARAMS.slice(),
     isShared: function () { return shared; },
-
-    // Standard Google tag, loaded dynamically. Does nothing on shared links.
-    loadGoogleTag: function (measurementId) {
-      if (shared) return;
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function () { window.dataLayer.push(arguments); };
-      var s = document.createElement('script');
-      s.async = true;
-      s.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurementId;
-      document.head.appendChild(s);
-      window.gtag('js', new Date());
-      window.gtag('config', measurementId);
-    },
 
     // Standard Clarity snippet. Does nothing on shared links or when this browser opted out
     // (clarity-optout.js must already have run so window.__laNoClarity is set).
