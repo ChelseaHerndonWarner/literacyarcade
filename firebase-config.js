@@ -31,8 +31,13 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const functions = getFunctions(app);
 
-// Skip Firebase Analytics in shared student activity mode (?activity=...)
-const isSharedActivityMode = new URLSearchParams(window.location.search).has('activity');
+// Skip Firebase Analytics on shared student links. Same rule as Google Analytics and Clarity: the
+// parameter list lives in shared-link-guard.js (activity, la_share, share, shareId). Pages that do
+// not load that script fall back to the identical list below (tests keep the two in sync).
+const SHARED_LINK_PARAMS = ['activity', 'la_share', 'share', 'shareId'];
+const isSharedActivityMode = window.LiteracyArcadeSharedLink
+  ? window.LiteracyArcadeSharedLink.isShared()
+  : SHARED_LINK_PARAMS.some((name) => new URLSearchParams(window.location.search).has(name));
 const analytics = isSharedActivityMode ? null : getAnalytics(app);
 
 // Export services
