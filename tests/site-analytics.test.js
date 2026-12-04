@@ -103,6 +103,9 @@ const ok = [
   ['printable_filter', { filter_type: 'season', filter_value: 'winter' }],
   ['printable_download_complete', { resource_id: 'winter-reading-bingo' }],
   ['printable_download_denied', { resource_id: 'silly_stories', reason: 'plus_required' }],
+  ['printable_answer_key_request', { resource_id: 'roots-and-reading-werner' }],
+  ['printable_answer_key_complete', { resource_id: 'roots-and-reading-baking-list' }],
+  ['printable_answer_key_denied', { resource_id: 'roots-and-reading-werner', reason: 'plus_required' }],
   ['sign_up', { method: 'google' }],
   ['plan_select', { plan: 'plus_annual' }],
   ['state_purchase_click', { state_program: 'tx', destination_type: 'portal' }],
@@ -133,6 +136,9 @@ const rejected = [
   ['printable_filter', { filter_type: 'topic', filter_value: 'yes' }],
   ['printable_download_request', { resource_id: 'A'.repeat(70), access_state: 'paid' }],
   ['printable_preview', { resource_id: 'a b', access_state: 'free' }],
+  ['printable_answer_key_request', { resource_id: 'roots-and-reading-werner', kind: 'answer-key' }], // no extra parameters
+  ['printable_answer_key_complete', { resource_id: 'a b' }],
+  ['printable_answer_key_denied', { resource_id: 'roots-and-reading-werner', reason: 'because the key is private' }],
   ['assessment_complete', { tool_id: 'quick_letter_sound', score: '12' }],               // scores never leave the page
   ['assessment_open', { tool_id: 'quick_letter_sound', access_state: 'Maria S' }],
   ['sign_up', { method: 'a@b.com' }],
@@ -275,7 +281,7 @@ const pc = read('phoneme-counter.html');
 assert.ok(/lesson_generate/.test(pc) && /item_count_bucket/.test(pc) && /lesson_pdf_download/.test(pc), 'Phoneme Counter lesson events');
 assert.ok(!/pageEvent\('lesson_generate'[^)]*words/.test(pc), 'no lesson content in lesson_generate');
 const pl = read('printable-library.html');
-for (const n of ['printable_filter', 'printable_preview', 'printable_download_request', 'printable_download_complete', 'printable_download_denied']) assert.ok(pl.includes(`'${n}'`), `library sends ${n}`);
+for (const n of ['printable_filter', 'printable_preview', 'printable_download_request', 'printable_download_complete', 'printable_download_denied', 'printable_answer_key_request', 'printable_answer_key_complete', 'printable_answer_key_denied']) assert.ok(pl.includes(`'${n}'`), `library sends ${n}`);
 assert.ok(!/purchase'/.test(SITE.replace(/state_purchase_click|external_purchase_click/g, '')), 'no purchase event');
 const td = read('teacher-dashboard.html');
 assert.strictEqual((td.match(/shareExistingActivity\([^)]*toolType/g) || []).length, 2, 'dashboard passes the activity type when sharing');

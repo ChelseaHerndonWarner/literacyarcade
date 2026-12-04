@@ -5,13 +5,16 @@
 //   node tools/printables/printables.js add <id> --title "..." --skill-area vowel-teams --skill "..." \
 //        --type color-by-sound --theme winter,christmas --access free|plus --description "..." \
 //        [--subtitle "..."] [--skill-detail "..."] [--search "ow,snow,cow"] [--order 10] [--pages 2]
+//        [--grade 4] [--has-answer-key]   (grade shows as "Grade 4"; --has-answer-key means a teacher answer key is stored privately
+//        as printable-keys/<id>.pdf and is served, to Plus and Plus Family only, through the SAME entry; there is no entry or preview of a key)
 //        (--pages: how many pages the student PDF has, from the make-previews.js output; previews always show page 1 only)
 //        (creates an UNPUBLISHED catalog entry; refuses to overwrite an existing one)
 //   node tools/printables/printables.js set-access <id> free|plus
-//   node tools/printables/printables.js check <id> --pdf <student.pdf> --access free|plus [--live]
+//   node tools/printables/printables.js check <id> --pdf <student.pdf> --access free|plus [--key <teacher-answer-key.pdf>] [--live]
 //        (offline: the PDF is a real student PDF and the preview images match the access; --live also compares with the
 //         catalog entry and the uploaded file in the private bucket, and prints what to confirm by eye)
-//   node tools/printables/printables.js publish <id> --pdf <student.pdf>   (checks previews AND that the uploaded PDF is this file)
+//   node tools/printables/printables.js publish <id> --pdf <student.pdf> [--key <teacher-answer-key.pdf>]
+//        (checks previews AND that the uploaded PDF is this file; --key is required when the entry has hasAnswerKey)
 //   node tools/printables/printables.js unpublish <id>
 //   node tools/printables/printables.js disable <id>      (emergency stop: hidden and no downloads)
 //   node tools/printables/printables.js enable <id>
@@ -100,8 +103,19 @@ function pdfFacts(file) {
   return { pages, size: bytes.length, md5: crypto.createHash('md5').update(bytes).digest('base64'), sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
 }
 
+// Facts about a local teacher answer key PDF. Its name must say so, so a student PDF is never uploaded as a key by mistake.
+function keyFacts(file) {
+  if (!file || file === true) fail('give --key <the teacher answer key PDF>');
+  if (!/\.pdf$/i.test(file) || !/(answer[_\-. ]?key|teacher)/i.test(path.basename(file))) fail('--key must be the teacher answer key PDF (its file name must contain "answer_key" or "teacher")');
+  if (!fs.existsSync(file)) fail(`${file} does not exist`);
+  const bytes = fs.readFileSync(file);
+  if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') fail(`${file} is not a PDF`);
+  if (bytes.length > 7 * 1024 * 1024) fail('the key PDF is larger than 7 MB, which the download function will not deliver');
+  return { size: bytes.length, md5: crypto.createHash('md5').update(bytes).digest('base64'), sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+}
+
 // Compares the local PDF with the uploaded one (and the catalog entry) so a worksheet cannot be published with the wrong file.
-async function liveChecks({ id, pdf, access, db, bucketInfo, log }) {
+async function liveChecks({ id, pdf, key, access, db, bucketInfo, log }) {
   const problems = []; const need = ['title', 'skillArea', 'skill', 'type', 'description'];
   const catalog = await db.doc(`printables/${id}`).get();
   if (!catalog.exists) problems.push(`the catalog has no printables/${id} entry (run add first)`);
@@ -112,6 +126,18 @@ async function liveChecks({ id, pdf, access, db, bucketInfo, log }) {
     if ((c.access === 'free' ? 'free' : 'plus') !== access) problems.push(`the catalog says ${c.access === 'free' ? 'free' : 'plus'} but --access is ${access}`);
     log(`  catalog: "${c.title}"${c.subtitle ? ` / "${c.subtitle}"` : ''} | ${c.skill} | ${c.type} | ${[].concat(c.theme || 'none').join(',')} | ${c.access || '(no access: Plus)'} | published=${c.published === true} disabled=${c.disabled === true}`);
     log(`  description: ${c.description || '(none)'}`);
+  }
+  const wantsKey = catalog.exists && catalog.data().hasAnswerKey === true;
+  if (wantsKey && !key) problems.push('the catalog entry has hasAnswerKey: true, so give --key <the teacher answer key PDF> to check the uploaded key');
+  if (!wantsKey && key && catalog.exists) problems.push('--key was given but the catalog entry does not have hasAnswerKey: true (add it with the add command, or remove --key)');
+  if (wantsKey && key) {
+    const k = await bucketInfo(id, 'answer-key');
+    if (!k.exists) problems.push(`no uploaded teacher answer key at printable-keys/${id}.pdf in the private bucket`);
+    else {
+      if (k.md5Hash !== key.md5) problems.push('the uploaded teacher answer key is NOT the same file as --key (different contents)');
+      if (k.metadata?.firebaseStorageDownloadTokens) problems.push('the uploaded teacher answer key carries a Firebase download token (remove it)');
+      log(`  uploaded teacher answer key: ${k.size} bytes, ${k.md5Hash === key.md5 ? 'identical to the local key' : 'DIFFERENT from the local key'}`);
+    }
   }
   const remote = await bucketInfo(id);
   if (!remote.exists) problems.push(`no uploaded PDF at printables/${id}.pdf in the private bucket`);
@@ -124,13 +150,13 @@ async function liveChecks({ id, pdf, access, db, bucketInfo, log }) {
 }
 
 function defaultBucketInfo(root, env) {
-  return async (id) => {
+  return async (id, kind) => {
     const { createRequire } = require('module');
     const req = createRequire(path.join(root, 'functions', 'package.json'));
     const admin = req('firebase-admin');
     if (!admin.apps.length) admin.initializeApp({ projectId: env.FIRESTORE_EMULATOR_HOST ? `demo-${PROJECT}` : PROJECT });
     const { BUCKET_NAME } = req('./printable-download');
-    const file = admin.storage().bucket(BUCKET_NAME).file(`printables/${id}.pdf`);
+    const file = admin.storage().bucket(BUCKET_NAME).file(kind === 'answer-key' ? `printable-keys/${id}.pdf` : `printables/${id}.pdf`);
     const [exists] = await file.exists();
     if (!exists) return { exists: false };
     const [m] = await file.getMetadata();
@@ -177,6 +203,8 @@ function plan(command, positional, flags, ctx) {
         searchTerms: String(flags.search === true ? '' : flags.search || '').split(',').map((v) => v.trim()).filter(Boolean).slice(0, 30),
         access, published: false, disabled: false,
       };
+      if (flags.grade !== undefined) { const g = Number(flags.grade); if (!Number.isInteger(g) || g < 1 || g > 12) fail('--grade must be a whole number from 1 to 12'); data.grade = g; }
+      if (flags['has-answer-key'] === true) data.hasAnswerKey = true;
       if (flags.order !== undefined) { const n = Number(flags.order); if (!Number.isFinite(n)) fail('--order must be a number'); data.order = n; }
       Object.keys(data).forEach((k) => data[k] === undefined && delete data[k]);
       if (data.theme.length === 1) data.theme = data.theme[0];
@@ -189,11 +217,11 @@ function plan(command, positional, flags, ctx) {
     }
     case 'publish': {
       const id = idArg(first);
-      return { ops: [{ op: 'update', path: `printables/${id}`, data: { published: true, disabled: false }, needs: { previewsFor: id, pdf: flags.pdf }, note: 'visible and downloadable' }] };
+      return { ops: [{ op: 'update', path: `printables/${id}`, data: { published: true, disabled: false }, needs: { previewsFor: id, pdf: flags.pdf, key: flags.key }, note: 'visible and downloadable' }] };
     }
     case 'check': {
       const id = idArg(first); const access = accessArg(flags.access);
-      return { ops: [], check: { id, access, pdf: flags.pdf, live: flags.live === true } };
+      return { ops: [], check: { id, access, pdf: flags.pdf, key: flags.key, live: flags.live === true } };
     }
     case 'unpublish': return { ops: [{ op: 'update', path: `printables/${idArg(first)}`, data: { published: false }, note: 'hidden; downloads refused' }] };
     case 'disable': return { ops: [{ op: 'update', path: `printables/${idArg(first)}`, data: { disabled: true }, note: 'emergency stop: downloads refused at once' }] };
@@ -244,14 +272,17 @@ async function run(argv, ctx = {}) {
     const problems = checkPreviews(check.id, check.access, root);
     let pdf = null;
     try { pdf = pdfFacts(check.pdf); } catch (error) { problems.push(error.message); }
+    let key = null;
+    if (check.key !== undefined) { try { key = keyFacts(check.key); } catch (error) { problems.push(error.message); } }
     log(`CHECK ${check.id} (${check.access}) — reads only, changes nothing`);
     if (pdf) log(`  student PDF: ${pdf.pages === null ? 'page count not readable here (confirm it from the make-previews.js output)' : `${pdf.pages} page(s)`}, ${pdf.size} bytes, sha256 ${pdf.sha256.slice(0, 16)}…, md5 ${pdf.md5}`);
     log(`  preview images: ${['thumb', 'preview'].map((k) => `${check.id}-${k}.png`).join(', ')} (size and watermark checked)`);
+    if (key) log(`  teacher answer key: ${key.size} bytes, sha256 ${key.sha256.slice(0, 16)}…, md5 ${key.md5} (never previewed or published)`);
     if (check.live && pdf) {
       const env2 = ctx.env || process.env;
       if (!env2.FIRESTORE_EMULATOR_HOST && env2.LA_CONFIRM_PRODUCTION !== PROJECT) fail(`refusing: --live reads the real "${PROJECT}" project. Set LA_CONFIRM_PRODUCTION=${PROJECT} only after the owner has approved this step.`);
       const db = ctx.db || (() => { const { createRequire } = require('module'); const a = createRequire(path.join(root, 'functions', 'package.json'))('firebase-admin'); if (!a.apps.length) a.initializeApp({ projectId: env2.FIRESTORE_EMULATOR_HOST ? `demo-${PROJECT}` : PROJECT }); return a.firestore(); })();
-      problems.push(...await liveChecks({ id: check.id, pdf, access: check.access, db, bucketInfo: ctx.bucketInfo || defaultBucketInfo(root, env2), log }));
+      problems.push(...await liveChecks({ id: check.id, pdf, key, access: check.access, db, bucketInfo: ctx.bucketInfo || defaultBucketInfo(root, env2), log }));
     } else if (!check.live) log('  live checks skipped (add --live, with credentials, to compare with the catalog and the uploaded file)');
     log('  CONFIRM BY EYE: the title, description, thumbnail and preview all show THIS worksheet, and the PDF is the finished student page.');
     log(problems.length ? `NOT READY:\n  - ${problems.join('\n  - ')}` : 'READY (all automatic checks passed)');
@@ -315,7 +346,7 @@ async function run(argv, ctx = {}) {
       if (!o.needs.pdf && !flags['skip-pdf-check']) fail('publish needs --pdf <the student PDF> so the uploaded file can be matched (or --skip-pdf-check if you accept the risk)');
       if (o.needs.pdf) {
         const accessNow = before.data().access === 'free' ? 'free' : 'plus';
-        const problems = await liveChecks({ id: o.needs.previewsFor, pdf: pdfFacts(o.needs.pdf), access: accessNow, db, bucketInfo: ctx.bucketInfo || defaultBucketInfo(root, env), log: () => {} });
+        const problems = await liveChecks({ id: o.needs.previewsFor, pdf: pdfFacts(o.needs.pdf), key: o.needs.key === undefined ? null : keyFacts(o.needs.key), access: accessNow, db, bucketInfo: ctx.bucketInfo || defaultBucketInfo(root, env), log: () => {} });
         if (problems.length) fail(`not ready to publish:\n  - ${problems.join('\n  - ')}`);
       }
     }
@@ -337,7 +368,7 @@ async function run(argv, ctx = {}) {
   return out;
 }
 
-module.exports = { run, plan, parse, checkPreviews, pdfFacts, UserError };
+module.exports = { run, plan, parse, checkPreviews, pdfFacts, keyFacts, UserError };
 
 if (require.main === module) {
   run(process.argv.slice(2)).catch((error) => {

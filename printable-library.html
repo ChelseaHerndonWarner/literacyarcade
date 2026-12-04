@@ -421,6 +421,9 @@
     background: var(--border); color: #6E6B89; cursor: not-allowed;
   }
   .preview-download-wrap { width: 100%; padding-top: 20px; }
+  .preview-download-wrap .preview-download + .preview-download { margin-top: 10px; }
+  .preview-download.secondary:not(:disabled) { background: var(--white); color: var(--teal-dk); box-shadow: inset 0 0 0 2px var(--teal); }
+  .preview-download.secondary:not(:disabled):hover { background: rgba(46,196,182,.12); }
   .preview-close {
     position: absolute; top: 8px; right: 8px; z-index: 1;
     width: 40px; height: 40px; border-radius: 50%;
@@ -836,7 +839,7 @@
             <span class="resource-title">${escapeHtml(resource.title)}</span>
             ${resource.subtitle ? `<span class="resource-subtitle">${escapeHtml(resource.subtitle)}</span>` : ''}
             <span class="resource-skill">${escapeHtml(resource.skill)}</span>
-            <span class="resource-type">${escapeHtml(type)}</span>
+            <span class="resource-type">${escapeHtml(type)}${resource.grade ? ` · Grade ${resource.grade}` : ''}</span>
           </span>
         </button>`;
     }
@@ -856,6 +859,7 @@
       const chips = [
         resource.skillDetail || resource.skill,
         labelFor(PRINTABLE_LIBRARY_TYPES, resource.type),
+        resource.grade ? `Grade ${resource.grade}` : '',
         resource.theme === 'none' ? '' : themeLabel(resource),
         resource.pages > 1 ? `${resource.pages} pages` : '',
       ].filter(Boolean);
@@ -876,9 +880,11 @@
             <ul class="preview-meta" aria-label="Printable details">
               ${chips.map((chip) => `<li>${escapeHtml(chip)}</li>`).join('')}
             </ul>
+            ${resource.hasAnswerKey && !resource.isSample ? '<p class="preview-note">This resource includes both the student printable and a teacher answer key. Both are included with Plus and Plus Family plans.</p>' : ''}
             ${resource.isSample ? '<p class="preview-note">This is not a finished printable. The real page preview will appear here, and every finished PDF will carry Literacy Arcade branding and literacyarcade.com.</p>' : ''}
             <div class="preview-download-wrap">
-              <button type="button" class="preview-download" ${canDownload(resource) ? `data-download="${escapeHtml(resource.id)}"` : 'disabled'}>Download PDF</button>
+              <button type="button" class="preview-download" ${canDownload(resource) ? `data-download="${escapeHtml(resource.id)}"` : 'disabled'}>${resource.hasAnswerKey && !resource.isSample ? 'Download Student Printable' : 'Download PDF'}</button>
+              ${resource.hasAnswerKey && canDownload(resource) ? `<button type="button" class="preview-download secondary" data-answer-key="${escapeHtml(resource.id)}">Download Teacher Answer Key</button>` : ''}
               <p class="preview-status" id="downloadStatus" role="status">${escapeHtml(accessNote)}</p>
             </div>
           </div>
@@ -898,8 +904,10 @@
     // ── Download: sign-in first, using the site's existing sign-in window. ──
     // This check is only the user experience. The getPrintableDownload Cloud Function enforces
     // sign-in and plan before returning a PDF; no PDF path or URL exists anywhere in this page.
-    async function startDownload(resource, button) {
-      track('printable_download_request', { resource_id: resource.id });
+    // kind is 'answer-key' for the teacher answer key button; the student PDF button passes nothing.
+    // Both kinds use the same sign-in step and the same server checks; the events keep them apart.
+    async function startDownload(resource, button, kind) {
+      track(kind === 'answer-key' ? 'printable_answer_key_request' : 'printable_download_request', { resource_id: resource.id });
       button.disabled = true;
       setDownloadStatus('Checking your sign-in…');
       try {
@@ -921,26 +929,27 @@
       awaitingSignIn = false;
       signedIn = Boolean(user);
       openPreview(resource);
-      if (user) await deliverPrintable(resource);
+      if (user) await deliverPrintable(resource, kind);
     }
 
-    async function deliverPrintable(resource) {
+    async function deliverPrintable(resource, kind) {
+      const isKey = kind === 'answer-key';
       // The preview was just redrawn; hold this one button and message even if it changes again.
-      const button = previewContent.querySelector('.preview-download');
+      const button = previewContent.querySelector(isKey ? 'button[data-answer-key]' : 'button[data-download]');
       const status = document.getElementById('downloadStatus');
       button.disabled = true;
-      status.textContent = 'Preparing your PDF…';
+      status.textContent = isKey ? 'Preparing your teacher answer key…' : 'Preparing your PDF…';
       let helpers;
       try {
         helpers = await import('./printable-download.js');
-        await helpers.downloadPrintable(resource.id);
-        track('printable_download_complete', { resource_id: resource.id });
+        await helpers.downloadPrintable(resource.id, kind);
+        track(isKey ? 'printable_answer_key_complete' : 'printable_download_complete', { resource_id: resource.id });
         status.textContent = 'Your download has started.';
       } catch (error) {
         console.warn('Printable download failed.', error?.code || error);
-        track('printable_download_denied', { resource_id: resource.id, reason: helpers ? helpers.downloadDenialReason(error) : 'error' });
+        track(isKey ? 'printable_answer_key_denied' : 'printable_download_denied', { resource_id: resource.id, reason: helpers ? helpers.downloadDenialReason(error) : 'error' });
         status.textContent = helpers
-          ? helpers.downloadErrorMessage(error)
+          ? helpers.downloadErrorMessage(error, kind)
           : 'We could not download this PDF. Please try again.';
         if (error?.code === 'functions/permission-denied') {
           const link = document.createElement('a');
@@ -1041,10 +1050,11 @@
       }
     });
     previewContent.addEventListener('click', (e) => {
-      const button = e.target.closest('button[data-download]');
+      const button = e.target.closest('button[data-download], button[data-answer-key]');
       if (!button) return;
-      const resource = PRINTABLE_LIBRARY_RESOURCES.find((r) => r.id === button.dataset.download);
-      if (resource && canDownload(resource)) startDownload(resource, button);
+      const isKey = button.hasAttribute('data-answer-key');
+      const resource = PRINTABLE_LIBRARY_RESOURCES.find((r) => r.id === (isKey ? button.dataset.answerKey : button.dataset.download));
+      if (resource && canDownload(resource) && (!isKey || resource.hasAnswerKey)) startDownload(resource, button, isKey ? 'answer-key' : undefined);
     });
     document.getElementById('previewClose').addEventListener('click', () => previewDialog.close());
     // A click on the backdrop lands on the <dialog> element itself.

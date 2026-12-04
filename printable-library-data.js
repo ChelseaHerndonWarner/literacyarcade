@@ -17,7 +17,11 @@
 //
 // Catalog fields (printables/<id>): title, subtitle (optional), skillArea, skill, skillDetail (optional),
 // type, theme (id or list of ids), pages (1 to 20; the preview always shows page 1 only), description, searchTerms (list), access ('free' | 'plus'), published
-// (true to show), disabled (true to hide and stop downloads), order (optional number, lower first).
+// (true to show), disabled (true to hide and stop downloads), order (optional number, lower first),
+// grade (optional whole number 1 to 12, shown as "Grade N"), hasAnswerKey (optional; true when a teacher answer key is stored).
+// Teacher answer keys: store the key PDF privately as printable-keys/<id>.pdf (same bucket, Google Cloud console only) and set
+// hasAnswerKey: true on the SAME catalog entry. There is no separate entry and no preview of a key. The download function serves a
+// key only to Plus and Plus Family accounts (kind: 'answer-key'), whatever the printable's own access is.
 // Access control is enforced by the getPrintableDownload Cloud Function; the badge here is display only.
 
 const PRINTABLE_LIBRARY_SKILLS = [
@@ -29,6 +33,7 @@ const PRINTABLE_LIBRARY_SKILLS = [
   { id: 'r-controlled', label: 'R-Controlled Vowels' },
   { id: 'heart-words', label: 'Heart Words' },
   { id: 'parts-of-speech', label: 'Parts of Speech' },
+  { id: 'morphology', label: 'Morphology & Word Study' },
 ];
 
 const PRINTABLE_LIBRARY_TYPES = [
@@ -39,6 +44,7 @@ const PRINTABLE_LIBRARY_TYPES = [
   { id: 'read-match', label: 'Read & Match' },
   { id: 'roll-read', label: 'Roll & Read' },
   { id: 'silly-story', label: 'Silly Story' },
+  { id: 'roots-reading', label: 'Roots & Reading' },
 ];
 
 const PRINTABLE_LIBRARY_THEMES = [
@@ -77,6 +83,8 @@ function printableFromCatalog(id, data) {
     // Anything other than exactly 'free' is shown as Plus, matching the download function.
     plan: data.access === 'free' ? 'free' : 'plus',
     pages: Number.isInteger(data.pages) && data.pages >= 1 && data.pages <= 20 ? data.pages : 1,
+    grade: Number.isInteger(data.grade) && data.grade >= 1 && data.grade <= 12 ? data.grade : null,
+    hasAnswerKey: data.hasAnswerKey === true,
     isSample: false,
     thumbnail: `images/printables/${id}-thumb.png`,
     preview: `images/printables/${id}-preview.png`,

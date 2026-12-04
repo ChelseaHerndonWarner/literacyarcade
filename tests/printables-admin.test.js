@@ -150,6 +150,36 @@ const ADD = ['add', 'winter-sort-ow', '--title', 'Winter Sort', '--skill-area', 
     c = await run(['check', 'pages-test', '--pdf', two, '--access', 'plus', '--live'], ctx({ db: fakeDb, env: emu })); assert.strictEqual(c.ready, false); assert(logs.join('\n').includes('the PDF has 2'));
     uploaded = { exists: true, size: 22, md5Hash: MD5 };
   });
+  await test('answer keys: add stores grade and hasAnswerKey; check and publish compare the uploaded key and refuse a student PDF as the key', async () => {
+    const A = ADD.map((v) => (v === 'winter-sort-ow' ? 'roots-test' : v));
+    let r = await run([...A, '--grade', '4', '--has-answer-key'], ctx({ db: neverDb })); assert.deepStrictEqual([r.ops[0].data.grade, r.ops[0].data.hasAnswerKey], [4, true]);
+    r = await run(A, ctx({ db: neverDb })); assert(!('grade' in r.ops[0].data) && !('hasAnswerKey' in r.ops[0].data));
+    for (const g of ['0', '13', '3.5', 'x']) await rejects(run([...A, '--grade', g], ctx()), /--grade must be/);
+    const KEY = path.join(root, 'Roots_Test_teacher_answer_key.pdf'); fs.writeFileSync(KEY, '%PDF-1.7 teacher key');
+    const KMD5 = crypto.createHash('md5').update(fs.readFileSync(KEY)).digest('base64');
+    const remote = { student: { exists: true, size: 22, md5Hash: MD5 }, key: { exists: true, size: 20, md5Hash: KMD5 } };
+    const bucket = async (id, kind) => (kind === 'answer-key' ? remote.key : remote.student);
+    png('roots-test-thumb.png', 300, 388, 'plus'); png('roots-test-preview.png', 600, 776, 'plus');
+    store.set('printables/roots-test', { title: 'Roots', skillArea: 'morphology', skill: 'x', type: 'roots-reading', description: 'd', access: 'plus', hasAnswerKey: true, published: false });
+    const chk = (extra = []) => run(['check', 'roots-test', '--pdf', PDF, '--access', 'plus', '--live', ...extra], ctx({ db: fakeDb, env: emu, bucketInfo: bucket }));
+    assert.strictEqual((await chk()).ready, false); assert(logs.join('\n').includes('hasAnswerKey: true, so give --key'));
+    assert.strictEqual((await chk(['--key', KEY])).ready, true); assert(logs.join('\n').includes('identical to the local key'));
+    remote.key = { exists: true, size: 20, md5Hash: 'AAAAAAAAAAAAAAAAAAAAAA==' }; assert.strictEqual((await chk(['--key', KEY])).ready, false);
+    remote.key = { exists: false }; assert.strictEqual((await chk(['--key', KEY])).ready, false);
+    remote.key = { exists: true, size: 20, md5Hash: KMD5, metadata: { firebaseStorageDownloadTokens: 'x' } }; assert.strictEqual((await chk(['--key', KEY])).ready, false);
+    remote.key = { exists: true, size: 20, md5Hash: KMD5 };
+    assert.strictEqual((await chk(['--key', PDF])).ready, false); // a student PDF cannot be passed as the key
+    const go = (extra = []) => run(['publish', 'roots-test', '--pdf', PDF, ...extra, '--apply'], ctx({ db: fakeDb, env: emu, bucketInfo: bucket }));
+    await rejects(go(), /hasAnswerKey: true, so give --key/); assert.strictEqual(store.get('printables/roots-test').published, false);
+    remote.key = { exists: true, size: 20, md5Hash: 'AAAAAAAAAAAAAAAAAAAAAA==' }; await rejects(go(['--key', KEY]), /NOT the same file/);
+    remote.key = { exists: true, size: 20, md5Hash: KMD5 }; await go(['--key', KEY]); assert.strictEqual(store.get('printables/roots-test').published, true);
+    // an entry without a key is unaffected, and giving a key to it is refused
+    store.set('printables/no-key', { title: 'N', skillArea: 'cvc', skill: 'x', type: 'word-sort', description: 'd', access: 'plus', published: false }); png('no-key-thumb.png', 300, 388, 'plus'); png('no-key-preview.png', 600, 776, 'plus');
+    await run(['publish', 'no-key', '--pdf', PDF, '--apply'], ctx({ db: fakeDb, env: emu, bucketInfo: bucket })); assert.strictEqual(store.get('printables/no-key').published, true);
+    store.set('printables/no-key', { ...store.get('printables/no-key'), published: false });
+    await rejects(run(['publish', 'no-key', '--pdf', PDF, '--key', KEY, '--apply'], ctx({ db: fakeDb, env: emu, bucketInfo: bucket })), /does not have hasAnswerKey/);
+    uploaded = { exists: true, size: 22, md5Hash: MD5 };
+  });
   await test('list only reads', async () => {
     const lines = []; await run(['list'], { root, log: (m) => lines.push(m), env: emu, db: fakeDb });
     assert(lines.some((l) => l.startsWith('winter-sort-ow')));

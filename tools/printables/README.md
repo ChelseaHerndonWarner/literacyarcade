@@ -23,6 +23,13 @@ Owner tool: `tools/printables/printables.js`. **Every command is a dry run** (re
    which repeats the PDF match and refuses on any problem.
 7. **Check as a member**: sign in, open the card, download it; the daily limits and download record apply.
 
+## Teacher answer keys, grade and Roots & Reading
+- Add `--grade 4` (shown as "Grade 4") and, when the printable has a teacher answer key, `--has-answer-key` to the `add` command. There is NO separate catalog entry and NO public preview of a key.
+- Upload the key in the Google Cloud console (never the Firebase console) to the same private bucket as `printable-keys/<id>.pdf` (a different folder from `printables/<id>.pdf`; same 7 MB limit). The key file name should contain `teacher_answer_key`.
+- `check` and `publish` take `--key <teacher-answer-key.pdf>` and compare it with the uploaded key; publishing refuses when the entry has `hasAnswerKey` and the key is missing or different.
+- Members get the key from the preview ("Download Teacher Answer Key") through `getPrintableDownload` with `kind: 'answer-key'`. It always requires Plus or Plus Family, whatever the printable's own access is. A key download is recorded separately (`kind: 'answer-key'`) and does not use the student-PDF daily allowance; keys have their own allowance at the paid limit.
+- Type "Roots & Reading" and skill area "Morphology & Word Study" are in `printable-library-data.js`. Use `--type roots-reading --skill-area morphology --theme none`.
+
 ## Standard descriptions
 Silly Stories resources always use this description (no plot summaries): "Practice parts of speech by filling in the blanks with nouns, verbs, adjectives, and more to create a silly story."
 Multi-page printables show page 1 only in the watermarked preview, and the preview dialog says so ("This printable has N pages…"). Browsing every page of a preview is a possible future enhancement.
