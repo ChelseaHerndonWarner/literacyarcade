@@ -367,6 +367,92 @@ const setSub = (uid, id, status, price = PRICE.plus, extra = {}) => waitForSync(
     assert.strictEqual((await userDoc(u.uid)).data().activitiesCreated, 5);
   });
 
+  // 8. teacher answer keys (kind: 'answer-key'): stored once per printable at printable-keys/<id>.pdf, never a catalog entry of its own
+  const KEYED = 'test-keyed-printable'; const KEYED_FREE = 'test-keyed-free-printable'; const NO_KEY = 'test-no-key-printable';
+  const keyPdf = Buffer.from('%PDF-1.7\n% local test teacher answer key\n%%EOF\n');
+  await upload(`printables/${KEYED}.pdf`, plusPdf); await upload(`printable-keys/${KEYED}.pdf`, keyPdf);
+  await upload(`printables/${KEYED_FREE}.pdf`, freePdf); await upload(`printable-keys/${KEYED_FREE}.pdf`, keyPdf);
+  await upload(`printables/${NO_KEY}.pdf`, plusPdf); await upload(`printable-keys/${NO_KEY}.pdf`, keyPdf); // key file present, but the catalog does not offer it
+  await db.doc(`printables/${KEYED}`).set({ access: 'plus', published: true, hasAnswerKey: true });
+  await db.doc(`printables/${KEYED_FREE}`).set({ access: 'free', published: true, hasAnswerKey: true });
+  await db.doc(`printables/${NO_KEY}`).set({ access: 'plus', published: true });
+  const keyDownload = (user, id) => download(user, id, { kind: 'answer-key' });
+  const expectKey = async (user, id) => {
+    const r = await keyDownload(user, id);
+    assert.strictEqual(r.status, 'OK', `${id}: ${r.status}`);
+    assert.strictEqual(sha(Buffer.from(r.result.data, 'base64')), sha(keyPdf), 'key bytes differ');
+    assert.notStrictEqual(r.result.fileName, `LiteracyArcade-${id}.pdf`);
+  };
+  const expectKeyStatus = async (user, id, status) => {
+    const r = await keyDownload(user, id); assert.strictEqual(r.status, status, `${id}: expected ${status}, got ${r.status}`); assert(!r.result, 'a result was returned'); return r;
+  };
+  await test('8 Answer keys', 'signed out, invalid token and anonymous sign-in are refused a key', async () => {
+    await expectKeyStatus(null, KEYED, 'UNAUTHENTICATED');
+    const r = await callable('getPrintableDownload', null, { id: KEYED, kind: 'answer-key' }, 'not-a-real-token'); assert.strictEqual(r.status, 'UNAUTHENTICATED'); assert(!r.result);
+    await expectKeyStatus(await signUp('anon-key', true), KEYED, 'UNAUTHENTICATED');
+  });
+  await test('8 Answer keys', 'Free and brand-new accounts are refused a key, even for a Free printable (browser-supplied plan ignored)', async () => {
+    for (const u of [free, fresh]) {
+      for (const id of [KEYED, KEYED_FREE]) { const r = await expectKeyStatus(u, id, 'PERMISSION_DENIED'); assert.strictEqual(r.details.reason, 'plus-required'); }
+    }
+    const r = await download(free, KEYED_FREE, { kind: 'answer-key', plan: 'plus', tier: 'plus' }); assert.strictEqual(r.status, 'PERMISSION_DENIED');
+    await expectFile(free, KEYED_FREE, freePdf); // the Free student printable itself is still available to Free
+  });
+  await test('8 Answer keys', 'Plus and Plus Family (manual and Stripe) receive the key and the student printable, as different files', async () => {
+    for (const u of [manualPlus, manualFamily]) { await expectKey(u, KEYED); await expectKey(u, KEYED_FREE); await expectFile(u, KEYED, plusPdf); }
+    for (const [label, price, expected] of [['Plus', PRICE.plus, 'plus'], ['Family', PRICE.family, 'family']]) {
+      const u = await signUp(`key-${label.toLowerCase()}`); await setSub(u.uid, 's1', 'active', price); assert.strictEqual(await plan(u.uid), expected);
+      await expectKey(u, KEYED); await expectFile(u, KEYED, plusPdf);
+    }
+  });
+  await test('8 Answer keys', 'a canceled subscription loses key access at once', async () => {
+    const u = await signUp('key-cancel'); await setSub(u.uid, 's1', 'active'); await expectKey(u, KEYED);
+    await setSub(u.uid, 's1', 'canceled'); await expectKeyStatus(u, KEYED, 'PERMISSION_DENIED');
+  });
+  await test('8 Answer keys', 'a key is offered only where the catalog says so (uploaded file alone, hidden, disabled, missing entry refused)', async () => {
+    await expectKeyStatus(manualPlus, NO_KEY, 'NOT_FOUND'); await expectKeyStatus(manualPlus, 'no-such-printable', 'NOT_FOUND');
+    await db.doc('printables/keyed-hidden').set({ access: 'plus', published: false, hasAnswerKey: true }); await upload('printable-keys/keyed-hidden.pdf', keyPdf);
+    await db.doc('printables/keyed-off').set({ access: 'plus', published: true, hasAnswerKey: true, disabled: true }); await upload('printable-keys/keyed-off.pdf', keyPdf);
+    await expectKeyStatus(manualPlus, 'keyed-hidden', 'NOT_FOUND'); await expectKeyStatus(manualPlus, 'keyed-off', 'NOT_FOUND');
+    await db.doc('printables/keyed-nofile').set({ access: 'plus', published: true, hasAnswerKey: true }); await expectKeyStatus(manualPlus, 'keyed-nofile', 'NOT_FOUND'); // catalog says yes, file missing
+  });
+  await test('8 Answer keys', 'invalid kind values and invalid ids are rejected', async () => {
+    for (const kind of ['', 'Answer-Key', 'answer_key', 'answer', 'key', 'teacher', null, 0, false, true, [], ['answer-key'], {}]) {
+      const r = await download(manualPlus, KEYED, { kind }); assert.strictEqual(r.status, 'INVALID_ARGUMENT', JSON.stringify(kind)); assert(!r.result);
+    }
+    for (const id of ['../test-keyed-printable', 'printable-keys/test-keyed-printable', 'test-keyed-answer', 'Test-Keyed', '']) await expectKeyStatus(manualPlus, id, 'INVALID_ARGUMENT');
+  });
+  await test('8 Answer keys', 'student downloads are unchanged: kind omitted equals kind "student"; no kind ever returns the key', async () => {
+    const a = await download(manualPlus, KEYED); const b = await download(manualPlus, KEYED, { kind: 'student' });
+    assert.strictEqual(a.status, 'OK'); assert.strictEqual(b.status, 'OK'); assert.strictEqual(a.result.data, b.result.data);
+    assert.strictEqual(sha(Buffer.from(a.result.data, 'base64')), sha(plusPdf));
+  });
+  await test('8 Answer keys', 'the function refuses a key file that carries a download token', async () => {
+    await db.doc('printables/keyed-token').set({ access: 'plus', published: true, hasAnswerKey: true });
+    await upload('printable-keys/keyed-token.pdf', keyPdf); await bucket.file('printable-keys/keyed-token.pdf').setMetadata({ metadata: { firebaseStorageDownloadTokens: 'local-test-token' } });
+    await expectKeyStatus(manualPlus, 'keyed-token', 'FAILED_PRECONDITION');
+  });
+  await test('8 Answer keys', 'direct Storage access to a key is refused for signed-out, Free, Plus and Family', async () => {
+    const name = `printable-keys/${KEYED}.pdf`; const url = `http://${ST}/v0/b/${BUCKET}/o/${encodeURIComponent(name)}`;
+    for (const user of [null, free, manualPlus, manualFamily]) {
+      const headers = user ? { Authorization: `Firebase ${user.token}` } : {};
+      for (const [u, init] of [[`${url}?alt=media`, {}], [url, {}], [url, { method: 'DELETE' }]]) assert([401, 403].includes((await fetch(u, { ...init, headers })).status), `${init.method || 'GET'} ${u}`);
+    }
+    assert.strictEqual((await bucket.file(name).exists())[0], true);
+  });
+  await test('8 Answer keys', 'the catalog is the only thing browsers can read: no key entry or key path exists, and a key download uses no student allowance', async () => {
+    await setLimits(2, 2);
+    const p = await mk('key-allowance', { plan: 'plus' });
+    await expectFile(p, KEYED, plusPdf); await expectKey(p, KEYED); await expectKey(p, KEYED); await expectFile(p, KEYED, plusPdf);
+    await expectStatus(p, KEYED, 'RESOURCE_EXHAUSTED'); // 3rd student download over the limit of 2
+    await expectKey(p, KEYED_FREE).then(() => assert.fail('third key should be over the key limit'), (e) => assert(/RESOURCE_EXHAUSTED/.test(e.message)));
+    const recs = await recordsOf(p.uid); assert.deepStrictEqual(recs.map((r) => r.kind).sort(), ['answer-key', 'answer-key', 'student', 'student']);
+    assert(recs.every((r) => !/@|name/i.test(JSON.stringify({ ...r, kind: undefined }))));
+    assert.strictEqual((await firestoreAs(manualPlus, 'GET', 'printables/keyed-nofile').then((r) => r.status)), 200); // published catalog entries are public (they hold no key path)
+    const entry = await firestoreAs(null, 'GET', `printables/${KEYED}`).then((r) => r.json()); assert(!/printable-keys|\.pdf/.test(JSON.stringify(entry)));
+    await setLimits(1000, 1000);
+  });
+
   let group = '';
   for (const [g, name, outcome] of results) { if (g !== group) { group = g; console.log(`\n${g}`); } console.log(`  ${outcome}  ${name}`); }
   console.log('\nObserved behaviour:'); findings.forEach((f) => console.log('  - ' + f));

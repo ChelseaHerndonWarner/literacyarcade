@@ -3,8 +3,10 @@
 import { functions } from './firebase-config.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js';
 
-export async function downloadPrintable(id) {
-  const result = await httpsCallable(functions, 'getPrintableDownload')({ id });
+// kind is omitted for the student PDF (the original request) and 'answer-key' for the teacher answer key.
+// The function decides who may have either; nothing here grants access.
+export async function downloadPrintable(id, kind) {
+  const result = await httpsCallable(functions, 'getPrintableDownload')(kind === 'answer-key' ? { id, kind } : { id });
   const { data, fileName, contentType } = result.data;
   const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: contentType }));
@@ -31,7 +33,8 @@ export function downloadDenialReason(error) {
 }
 
 // A short, plain message for the preview window.
-export function downloadErrorMessage(error) {
+export function downloadErrorMessage(error, kind) {
+  if (kind === 'answer-key' && error?.code === 'functions/permission-denied') return 'Teacher answer keys are included with Plus and Plus Family plans.';
   switch (error?.code) {
     case 'functions/unauthenticated':
       return 'Please sign in again to download this PDF.';

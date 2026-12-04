@@ -10,12 +10,21 @@
 //                                The PDF is stored once, at printables/{id}.pdf.
 //   printableSettings/limits     freeDailyLimit, paidDailyLimit (whole numbers; defaults 10 and 100).
 //   internalAccounts/{uid}       exists = a test or owner account (flagged in the records).
-//   printableDownloads/{uid}_{day}_{n}   one record per authorized download; see "Daily allowance" below.
+//   printableDownloads/{uid}_{day}_{n}   one record per authorized student-PDF download; see "Daily allowance" below.
+//   printableDownloads/{uid}_key_{day}_{n}   one record per authorized teacher answer key download (separate allowance).
+// Teacher answer keys: the request {id, kind: 'answer-key'} returns printable-keys/{id}.pdf, stored once per printable in the
+// same private bucket. It needs the SAME catalog entry (published, not disabled) with hasAnswerKey: true, and it ALWAYS requires
+// Plus or Plus Family, whatever the printable's own access is. There is no catalog entry for a key and no public preview of one.
+// Omitting kind (or kind: 'student') is the original behavior, unchanged.
 // Only server code (this function and the Admin SDK) can write any of these; firestore.rules lets a
 // browser read only published catalog entries.
 //
 // Plus and Plus Family have identical access (isPaidPlan), whether the plan comes from Stripe or a
 // manual grant (entitlements.js). Their records keep the two levels apart.
+//
+// An answer key download does NOT use the student-PDF allowance (a customer is not penalized for downloading the key that
+// accompanies a printable). It is counted in its own separate allowance, which uses the same slot mechanism and the paid limit,
+// so bulk downloading of keys is bounded too.
 //
 // Daily allowance (technical safeguard against bulk downloading, not an advertised membership limit):
 // the download RECORD is the allowance. Record n of an account's day has the document ID {uid}_{day}_{n}
@@ -64,7 +73,8 @@ function isValidPrintableId(id) {
   return typeof id === 'string' && id.length <= MAX_ID_LENGTH && ID_PATTERN.test(id) && !id.includes('answer');
 }
 
-const storagePath = (id) => `printables/${id}.pdf`;
+const KINDS = new Set(['student', 'answer-key']);
+const storagePath = (id, kind = 'student') => (kind === 'answer-key' ? `printable-keys/${id}.pdf` : `printables/${id}.pdf`);
 const accessOf = (catalog) => (catalog?.access === 'free' ? 'free' : 'plus');
 const isAvailable = (catalog) => Boolean(catalog) && catalog.published === true && catalog.disabled !== true;
 const alreadyExists = (error) => error?.code === ALREADY_EXISTS || /\bALREADY_EXISTS\b/.test(String(error?.message || ''));
@@ -88,7 +98,7 @@ function addMonths(ms, months) {
   return d.getTime();
 }
 
-const slotId = (uid, day, n) => `${uid}_${day}_${n}`;
+const slotId = (uid, day, n, kind = 'student') => (kind === 'answer-key' ? `${uid}_key_${day}_${n}` : `${uid}_${day}_${n}`);
 
 // Dependencies are passed in so the access rules can be tested without Firebase.
 function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, FieldValue, Timestamp, FieldPath, now = () => Date.now() }) {
@@ -106,6 +116,13 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
       throw new HttpsError('invalid-argument', 'Missing or invalid printable id.');
     }
 
+    // Only the two known kinds are accepted; omitted means the original student-PDF download.
+    const kind = request.data?.kind === undefined ? 'student' : request.data.kind;
+    if (typeof kind !== 'string' || !KINDS.has(kind)) {
+      throw new HttpsError('invalid-argument', 'Invalid download kind.');
+    }
+    const isKey = kind === 'answer-key';
+
     const [catalogSnap, userSnap] = await Promise.all([
       db.collection('printables').doc(id).get(),
       db.collection('users').doc(uid).get(),
@@ -115,11 +132,17 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
       throw new HttpsError('not-found', 'This printable is not available.');
     }
 
+    // A key exists only where the catalog entry says so. This is checked on the server, never trusted from the page.
+    if (isKey && catalog.hasAnswerKey !== true) {
+      throw new HttpsError('not-found', 'This printable is not available.');
+    }
+
     const userData = userSnap.exists ? userSnap.data() : undefined;
     const access = accessOf(catalog);
     const plan = effectivePlan(userData);
     const paid = isPaidPlan(plan);
-    if (access === 'plus' && !paid) {
+    // A teacher answer key always requires a paid plan, even when the printable itself is Free.
+    if ((access === 'plus' || isKey) && !paid) {
       throw new HttpsError('permission-denied', 'This printable requires Plus or Plus Family.', { reason: 'plus-required' });
     }
 
@@ -132,8 +155,8 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
       db.collection('internalAccounts').doc(uid).get(),
     ]);
     const limits = readLimits(settingsSnap.exists ? settingsSnap.data() : undefined);
-    const limit = paid ? limits.paid : limits.free;
-    const prefix = `${uid}_${day}_`;
+    const limit = paid ? limits.paid : limits.free; // a key requires a paid plan, so it always uses the paid limit
+    const prefix = slotId(uid, day, '', kind);
     const countSnap = await records()
       .where(FieldPath.documentId(), '>=', prefix)
       .where(FieldPath.documentId(), '<', `${prefix}`)
@@ -143,26 +166,26 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
     if (used >= limit) throw limitError();
 
     // Check the file before anything is counted, so a missing or broken file never uses an allowance.
-    const file = getBucket().file(storagePath(id));
+    const file = getBucket().file(storagePath(id, kind));
     const [exists] = await file.exists();
     if (!exists) {
-      logger.error('Published printable has no PDF in storage.', { id });
+      logger.error('Published printable has no PDF in storage.', { id, kind });
       throw new HttpsError('not-found', 'This printable is not available.');
     }
     const [metadata] = await file.getMetadata();
     // A token means a link may exist that works without signing in (for example the file was
     // uploaded through Firebase). Refuse to serve it so the mistake is noticed and fixed.
     if (metadata.metadata?.firebaseStorageDownloadTokens) {
-      logger.error('Printable has a Firebase download token; remove it.', { id });
+      logger.error('Printable has a Firebase download token; remove it.', { id, kind });
       throw new HttpsError('failed-precondition', 'This printable cannot be downloaded right now.');
     }
     if (!(Number(metadata.size) <= MAX_PDF_BYTES)) {
-      logger.error('Printable is too large to deliver.', { id, size: metadata.size });
+      logger.error('Printable is too large to deliver.', { id, kind, size: metadata.size });
       throw new HttpsError('failed-precondition', 'This printable cannot be downloaded right now.');
     }
     const [contents] = await file.download();
     if (contents.subarray(0, 5).toString('latin1') !== '%PDF-') {
-      logger.error('Printable file is not a PDF.', { id });
+      logger.error('Printable file is not a PDF.', { id, kind });
       throw new HttpsError('failed-precondition', 'This printable cannot be downloaded right now.');
     }
 
@@ -171,6 +194,7 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
     const record = {
       uid,
       printableId: id,
+      kind,
       access,
       membership: plan, // 'free' | 'plus' | 'family'
       source: SOURCES.has(userData?.planSource) ? userData.planSource : 'none',
@@ -181,16 +205,16 @@ function createPrintableDownloadHandler({ db, getBucket, HttpsError, logger, Fie
     for (let n = used + 1; ; n += 1) {
       if (n > limit) throw limitError();
       try {
-        await records().doc(slotId(uid, day, n)).create(record);
+        await records().doc(slotId(uid, day, n, kind)).create(record);
         break;
       } catch (error) {
         if (!alreadyExists(error)) throw error; // a genuine failure: not hidden, not retried
       }
     }
 
-    logger.info('getPrintableDownload', { uid, id, access, membership: plan });
+    logger.info('getPrintableDownload', { uid, id, kind, access, membership: plan });
     return {
-      fileName: `LiteracyArcade-${id}.pdf`,
+      fileName: isKey ? `LiteracyArcade-${id}-teacher-answer-key.pdf` : `LiteracyArcade-${id}.pdf`,
       contentType: 'application/pdf',
       data: contents.toString('base64'),
     };
@@ -206,6 +230,7 @@ module.exports = {
   chicagoDay,
   createPrintableDownloadHandler,
   isValidPrintableId,
+  KINDS,
   readLimits,
   slotId,
   storagePath,

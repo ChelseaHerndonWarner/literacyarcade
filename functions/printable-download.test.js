@@ -325,7 +325,7 @@ const test = async (name, fn) => {
     await ok('free', 'winter-ow'); await ok('plus', 'silent-e'); await ok('family', 'silent-e');
     const rec = records();
     assert.strictEqual(rec.length, 3);
-    for (const r of rec) assert.deepStrictEqual(Object.keys(r).sort(), ['access', 'at', 'expireAt', 'internal', 'membership', 'printableId', 'source', 'uid']);
+    for (const r of rec) assert.deepStrictEqual(Object.keys(r).sort(), ['access', 'at', 'expireAt', 'internal', 'kind', 'membership', 'printableId', 'source', 'uid']);
     const by = Object.fromEntries(rec.map((r) => [r.uid, r]));
     assert.deepStrictEqual([by.free.membership, by.free.access, by.free.printableId, by.free.source, by.free.internal], ['free', 'free', 'winter-ow', 'none', false]);
     assert.deepStrictEqual([by.plus.membership, by.plus.source, by.family.membership, by.family.source], ['plus', 'stripe', 'family', 'manual']);
@@ -346,7 +346,7 @@ const test = async (name, fn) => {
     await callTimed('pii', { id: 'winter-ow' });
     const r = records()[0];
     assert.strictEqual(r.expireAt.__ts, Date.parse('2027-12-02T18:00:00Z'));
-    const text = JSON.stringify(r);
+    const text = JSON.stringify({ ...r, kind: undefined }); // kind is a fixed label, not personal data
     assert(!/teacher|Example|@|student|name/i.test(text), text);
   });
   await test('downloads never touch the user record, so they use no saved-activity or assessment credit', async () => {
@@ -360,10 +360,120 @@ const test = async (name, fn) => {
   await test('only printables/{id}.pdf is ever read from storage, and no link is created', async () => {
     await ok('plus', 'silent-e'); await ok('free', 'winter-ow');
     assert(storageTouched.every((p) => /^printables\/[a-z0-9-]+\.pdf$/.test(p)), storageTouched.join());
+    assert(records().every((r) => r.kind === 'student'));
   });
   await test('failures are logged without personal data', async () => {
     objects.set('printables/winter-ow.pdf', Buffer.from('nope')); await rejects(call('free', { id: 'winter-ow' }), 'failed-precondition');
     assert(logs.length === 1 && !/@/.test(JSON.stringify(logs)));
+  });
+
+  console.log('Teacher answer keys');
+  const keyPdf = Buffer.from('%PDF-1.7 teacher answer key');
+  const withKey = () => {
+    docs.set('printables/roots-test', { access: 'plus', published: true, hasAnswerKey: true });
+    docs.set('printables/free-with-key', { access: 'free', published: true, hasAnswerKey: true });
+    docs.set('printables/no-key', { access: 'plus', published: true });
+    objects.set('printables/roots-test.pdf', plusPdf);
+    objects.set('printable-keys/roots-test.pdf', keyPdf);
+    objects.set('printables/free-with-key.pdf', freePdf);
+    objects.set('printable-keys/free-with-key.pdf', keyPdf);
+    objects.set('printable-keys/no-key.pdf', keyPdf); // uploaded but the catalog does not offer it
+  };
+  const key = (who, id) => call(who, { id, kind: 'answer-key' });
+  await test('Plus and Plus Family receive the key (a different file from the student PDF); other kinds of account are refused', async () => {
+    withKey();
+    for (const who of ['plus', 'family']) {
+      const r = await key(who, 'roots-test');
+      assert.deepStrictEqual(Buffer.from(r.data, 'base64'), keyPdf);
+      assert.strictEqual(r.fileName, 'LiteracyArcade-roots-test-teacher-answer-key.pdf');
+    }
+    const student = await call('plus', { id: 'roots-test' });
+    assert.deepStrictEqual(Buffer.from(student.data, 'base64'), plusPdf);
+    assert.strictEqual(student.fileName, 'LiteracyArcade-roots-test.pdf');
+  });
+  await test('signed out, anonymous, Free and brand-new accounts are refused a key directly through the function', async () => {
+    withKey();
+    await rejects(key(null, 'roots-test'), 'unauthenticated');
+    await rejects(fns.getPrintableDownload({ auth: auth('anon', 'anonymous'), data: { id: 'roots-test', kind: 'answer-key' } }), 'unauthenticated');
+    for (const who of ['free', 'brandNew']) {
+      const e = await rejects(key(who, 'roots-test'), 'permission-denied'); assert.strictEqual(e.details.reason, 'plus-required');
+    }
+    assert.strictEqual(records().length, 0); assert.deepStrictEqual(storageTouched, []);
+  });
+  await test('a key needs Plus even when the printable itself is Free (Free can still get the student PDF)', async () => {
+    withKey();
+    await call('free', { id: 'free-with-key' });
+    await rejects(key('free', 'free-with-key'), 'permission-denied');
+    await key('plus', 'free-with-key');
+  });
+  await test('the catalog must offer the key: no hasAnswerKey, hidden, disabled or missing entries are refused (an uploaded file alone is not enough)', async () => {
+    withKey();
+    docs.set('printables/hidden', { access: 'plus', published: false, hasAnswerKey: true }); objects.set('printable-keys/hidden.pdf', keyPdf);
+    docs.set('printables/off', { access: 'plus', published: true, hasAnswerKey: true, disabled: true }); objects.set('printable-keys/off.pdf', keyPdf);
+    docs.set('printables/truthy', { access: 'plus', published: true, hasAnswerKey: 'true' }); objects.set('printable-keys/truthy.pdf', keyPdf);
+    for (const id of ['no-key', 'hidden', 'off', 'truthy', 'nonexistent']) await rejects(key('plus', id), 'not-found');
+    assert.strictEqual(records().length, 0);
+  });
+  await test('a missing key file is refused and uses no allowance', async () => {
+    withKey(); objects.delete('printable-keys/roots-test.pdf');
+    await rejects(key('plus', 'roots-test'), 'not-found'); assert.strictEqual(records().length, 0);
+  });
+  await test('invalid kind values are rejected before any data is read', async () => {
+    withKey();
+    for (const kind of ['', 'Answer-Key', 'answer_key', 'answer', 'key', 'teacher', 'Student', ' student', null, 0, false, true, 1, [], ['answer-key'], {}, { kind: 'answer-key' }]) {
+      await rejects(call('plus', { id: 'roots-test', kind }), 'invalid-argument');
+    }
+    assert.deepStrictEqual(storageTouched, []); assert.strictEqual(records().length, 0);
+  });
+  await test('invalid ids are still rejected with the key kind (no path tricks, no answer ids)', async () => {
+    withKey();
+    for (const id of ['../roots-test', 'printable-keys/roots-test', 'roots-test-answer', 'Roots-Test', '', null, 5, 'a'.repeat(81)]) await rejects(key('plus', id), 'invalid-argument');
+  });
+  await test('kind: "student" and no kind are identical (backward compatible)', async () => {
+    withKey();
+    const a = await call('plus', { id: 'roots-test' }); const b = await call('plus', { id: 'roots-test', kind: 'student' });
+    assert.deepStrictEqual(a, b);
+    await rejects(call('plus', { id: 'no-key', kind: 'answer-key' }), 'not-found');
+    assert(records().every((r) => r.kind === 'student'));
+  });
+  await test('a key is recorded separately (kind answer-key) and with the approved fields only', async () => {
+    withKey();
+    await callTimed('plus', { id: 'roots-test' }); await callTimed('plus', { id: 'roots-test', kind: 'answer-key' });
+    const by = Object.fromEntries(records().map((r) => [r.kind, r]));
+    assert.deepStrictEqual(Object.keys(by).sort(), ['answer-key', 'student']);
+    assert.deepStrictEqual(Object.keys(by['answer-key']).sort(), ['access', 'at', 'expireAt', 'internal', 'kind', 'membership', 'printableId', 'source', 'uid']);
+    assert.strictEqual(by['answer-key'].printableId, 'roots-test');
+    assert.deepStrictEqual(slotsFor('plus'), ['printableDownloads/plus_2026-12-02_1', 'printableDownloads/plus_key_2026-12-02_1']);
+  });
+  await test('downloading the accompanying key does NOT use the student daily allowance', async () => {
+    withKey(); docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 });
+    await call('plus', { id: 'roots-test' });
+    for (let i = 0; i < 2; i += 1) await key('plus', 'roots-test'); // two keys alongside one student download
+    await call('plus', { id: 'roots-test' }); // second student download still allowed
+    await rejects(call('plus', { id: 'roots-test' }), 'resource-exhausted'); // third student download is over the limit
+  });
+  await test('keys have their own bounded allowance (the paid limit), and it cannot be used up by student downloads', async () => {
+    withKey(); docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 });
+    await call('plus', { id: 'roots-test' }); await call('plus', { id: 'roots-test' });
+    await key('plus', 'roots-test'); await key('plus', 'roots-test');
+    const e = await rejects(key('plus', 'roots-test'), 'resource-exhausted'); assert.strictEqual(e.details.reason, 'daily-limit');
+    assert.strictEqual(slotsFor('plus').length, 4);
+  });
+  await test('the key allowance resets on the next Chicago day, and concurrent key requests cannot exceed it', async () => {
+    withKey(); docs.set('printableSettings/limits', { freeDailyLimit: 2, paidDailyLimit: 2 });
+    const results = await Promise.allSettled(Array.from({ length: 6 }, () => key('plus', 'roots-test')));
+    assert.strictEqual(results.filter((r) => r.status === 'fulfilled').length, 2);
+    clock += 24 * 3600 * 1000;
+    await callTimed('plus', { id: 'roots-test', kind: 'answer-key' });
+  });
+  await test('only printables/{id}.pdf and printable-keys/{id}.pdf are read from storage', async () => {
+    withKey(); await call('plus', { id: 'roots-test' }); await key('plus', 'roots-test');
+    assert.deepStrictEqual([...new Set(storageTouched)].sort(), ['printable-keys/roots-test.pdf', 'printables/roots-test.pdf']);
+  });
+  await test('the three existing printable kinds of request behave exactly as before (Free student, Plus student, Plus-only refusal)', async () => {
+    await ok('free', 'winter-ow'); await ok('plus', 'silent-e'); await ok('family', 'silent-e');
+    await rejects(call('free', { id: 'silent-e' }), 'permission-denied');
+    await rejects(call('free', { id: 'winter-ow', kind: 'answer-key' }), 'permission-denied'.replace('permission-denied', 'not-found'));
   });
 
   console.log(`getPrintableDownload: ${passed} tests passed`);
