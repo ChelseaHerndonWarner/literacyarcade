@@ -121,11 +121,11 @@ for (const page of GAMES) {
   assert.ok(!/clarity\.ms\/tag/.test(html), `${page}: no static Clarity snippet`);
   assert.ok(!/gtag\('config'/.test(html), `${page}: no direct gtag config`);
   const iGuard = html.indexOf('<script src="shared-link-guard.js"></script>');
-  const iGa = html.indexOf('<script src="site-analytics.js"></script>');
+  const iGa = html.indexOf('<script src="site-analytics.js"');
   const iOpt = html.indexOf('<script src="clarity-optout.js"></script>');
   const iClar = html.indexOf("LiteracyArcadeSharedLink.loadClarity('xc6rwdrkw5')");
   assert.ok(iGuard > -1 && iGuard < iGa && iGa < iOpt && iOpt < iClar, `${page}: guard, GA, opt-out, Clarity in that order`);
-  assert.strictEqual(html.split('<script src="site-analytics.js"></script>').length - 1, 1, `${page}: one analytics loader`);
+  assert.strictEqual(html.split('<script src="site-analytics.js"').length - 1, 1, `${page}: one analytics loader`);
 }
 // Adult-facing pages keep ordinary measurement: guard + loader (no static Google tag), Clarity snippet unchanged.
 for (const page of ['index', 'assessments', 'build-and-play', 'fluency', 'shop', 'teacher-tools', 'plus-subscriptions', 'teacher-dashboard']) {

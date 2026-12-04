@@ -5,7 +5,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script src="shared-link-guard.js"></script>
   <!-- Google Analytics (site-analytics.js): production only, never on shared student links -->
-  <script src="site-analytics.js"></script>
+  <script src="site-analytics.js" data-la-tool="orf_fluency_calculator" data-la-tool-type="calculator"></script>
   <script src="clarity-optout.js"></script>
   <script type="text/javascript">
     // Only load Clarity for teacher setup, not shared student games
@@ -1211,6 +1211,7 @@
       const pending = computeOrfResult();
       if(!pending) return;
       revealOrfResult(pending);
+      window.LiteracyArcadeSite && LiteracyArcadeSite.pageEvent('assessment_complete');
     });
     $('resetBtn').addEventListener('click', reset);
     $('nextStudentBtn').addEventListener('click', nextStudent);

@@ -14,6 +14,14 @@ import {
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
+// Aggregate analytics (site-analytics.js): counts only, never titles, words, names or ids. Silent no-op when analytics are off.
+function laEvent(name, params) {
+  try { if (window.LiteracyArcadeSite) window.LiteracyArcadeSite.pageEvent(name, params); } catch (e) { /* analytics must never block this */ }
+}
+function laToolId(slug) {
+  try { return window.LiteracyArcadeSite ? window.LiteracyArcadeSite.toolIdFor(slug) : ''; } catch (e) { return ''; }
+}
+
 const UNLIMITED_PLANS = new Set(['plus', 'family']);
 const FREE_LIMIT = 5;
 
@@ -75,6 +83,10 @@ export async function createActivityDoc(user, db, data, opts = {}) {
   const call = httpsCallable(getFunctions(getApp(), 'us-central1'), 'createActivity');
   try {
     const res = await call({ requestId, activity, share: wantsShare });
+    // Counts only: a successful save, and a successful share link when one was created with it.
+    const toolId = laToolId(activity.toolType || activity.activityType);
+    laEvent('activity_save', { tool_id: toolId });
+    if (res.data.shareId) laEvent('activity_share', { tool_id: toolId });
     return { id: res.data.id, shareId: res.data.shareId || null };
   } catch (error) {
     if (error && error.code === 'functions/resource-exhausted') {
@@ -126,6 +138,8 @@ export async function shareExistingActivity(activityId, opts = {}) {
   const call = httpsCallable(getFunctions(getApp(), 'us-central1'), 'shareActivity');
   const action = opts.action === 'renew' ? 'renew' : (opts.action === 'new' || opts.forceNew === true) ? 'new' : undefined;
   const res = await call({ activityId, action, days: opts.days });
+  // A new or replaced link counts as a share; renewing an existing link does not.
+  if (!res.data.alreadyShared || res.data.replaced) laEvent('activity_share', { tool_id: laToolId(opts.toolType) });
   return res.data;
 }
 
@@ -242,11 +256,14 @@ export function showUpgradeModal(gate, opts = {}) {
   `;
 
   document.body.appendChild(backdrop);
+  const gateSource = opts.leadIn ? 'activity_share' : 'activity_save';
+  laEvent('upgrade_prompt_view', { source: gateSource });
 
   const close = () => backdrop.remove();
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
   backdrop.querySelector(`#${MODAL_ID}-close`).addEventListener('click', close);
   backdrop.querySelector(`#${MODAL_ID}-upgrade`).addEventListener('click', () => {
+    laEvent('upgrade_click', { source: gateSource });
     window.location.href = 'plus-subscriptions.html';
   });
 

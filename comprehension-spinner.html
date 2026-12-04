@@ -5,7 +5,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script src="shared-link-guard.js"></script>
   <!-- Google Analytics (site-analytics.js) and Clarity: not loaded on shared student links (see shared-link-guard.js) -->
-  <script src="site-analytics.js"></script>
+  <script src="site-analytics.js" data-la-tool="comprehension_spinner" data-la-tool-type="instruction"></script>
   <script src="clarity-optout.js"></script>
   <script>window.LiteracyArcadeSharedLink && LiteracyArcadeSharedLink.loadClarity('xc6rwdrkw5');</script>
   <meta charset="UTF-8" />
@@ -565,7 +565,7 @@
       ctx.stroke();
     }
     function showView(name){el.setupView.classList.toggle('active',name==='setup');el.playShell.classList.toggle('active',name==='play');requestAnimationFrame(initAndDraw)}
-    function startFromSetup(){const questions=buildQuestions();if(!questions.length){showMessage("Choose at least one Bloom's level or add your own question to start the spinner.");return}state.originalBank=questions.map(q=>({...q}));state.activeBank=questions.map(q=>({...q}));state.selected=null;state.angle=0;state.spinning=false;state.saved=[];hideResult();renderSaved();showView('play')}
+    function startFromSetup(){const questions=buildQuestions();if(!questions.length){showMessage("Choose at least one Bloom's level or add your own question to start the spinner.");return}window.LiteracyArcadeSite && LiteracyArcadeSite.pageEvent('activity_create');state.originalBank=questions.map(q=>({...q}));state.activeBank=questions.map(q=>({...q}));state.selected=null;state.angle=0;state.spinning=false;state.saved=[];hideResult();renderSaved();showView('play')}
     function getAudio(){if(!state.audio)state.audio=new (window.AudioContext||window.webkitAudioContext)();return state.audio}
     function tone(freq,duration=.03,volume=.035,delay=0){if(!state.sound)return;try{const ctx=getAudio(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.connect(gain);gain.connect(ctx.destination);osc.type='triangle';osc.frequency.setValueAtTime(freq,ctx.currentTime+delay);gain.gain.setValueAtTime(0,ctx.currentTime+delay);gain.gain.linearRampToValueAtTime(volume,ctx.currentTime+delay+.01);gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+delay+duration);osc.start(ctx.currentTime+delay);osc.stop(ctx.currentTime+delay+duration+.05)}catch(e){}}
     function spin(){if(state.spinning||state.activeBank.length<1)return;getAudio();state.spinning=true;hideResult();el.spin.disabled=true;runSpin()}

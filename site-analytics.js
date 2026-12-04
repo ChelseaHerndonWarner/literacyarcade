@@ -19,6 +19,9 @@
      emails cannot be sent by accident. Existing promo events (plus_popup_*, printable_banner_*, tool_open, category_open,
      report_print_*) still call gtag directly and are unchanged.
 
+   Tool pages declare themselves with data-la-tool and data-la-tool-type on the loader tag; that sends one tool_view per page load
+   and gives gates and page hooks their tool_id through LiteracyArcadeSite.pageEvent().
+
    Parameter names below must each be a registered GA custom dimension (tests/site-analytics.test.js keeps that list honest). */
 (function () {
   var MEASUREMENT_ID = 'G-CL8QW5CGB2';
@@ -27,6 +30,7 @@
   var EXTRA_SENSITIVE_PARAMS = ['returnTo', 'oobCode', 'apiKey', 'mode', 'continueUrl', 'email', 'token'];
 
   var guard = window.LiteracyArcadeSharedLink;
+  var ownScript = document.currentScript; // <script src="site-analytics.js" data-la-tool="word_forge" data-la-tool-type="public_game">
 
   // ── Approved vocabulary (v1) ──────────────────────────────────────────────
   var TOOL_IDS = ['word_wizard_quest', 'word_wizard_custom', 'word_forge', 'spellbound', 'read_and_race', 'reading_word_spinner',
@@ -142,16 +146,56 @@
     return true;
   }
 
+  // ── Page context: which tool this page is (from data-la-tool / data-la-tool-type on this script tag) ──
+  function attr(name) { try { return ownScript && ownScript.getAttribute ? ownScript.getAttribute(name) : null; } catch (e) { return null; } }
+  var toolId = TOOL_IDS.indexOf(attr('data-la-tool')) !== -1 ? attr('data-la-tool') : '';
+  var toolType = ENUMS.tool_type.indexOf(attr('data-la-tool-type')) !== -1 ? attr('data-la-tool-type') : '';
+
+  // Saved-activity type slugs ("read-and-race", "letterbox-lesson") map to tool ids; anything unknown maps to ''.
+  function toolIdFor(slug) {
+    var id = String(slug || '').replace(/-/g, '_');
+    return TOOL_IDS.indexOf(id) !== -1 ? id : '';
+  }
+  // Entitlement status words used by the gates ("signed-out", "free", "paid") to access_state values; anything else is ''.
+  function accessState(status) {
+    var v = String(status || '').replace(/-/g, '_');
+    return ACCESS_STATES.indexOf(v) !== -1 ? v : '';
+  }
+  // Sends an event for this page's tool: tool_id is added when the event allows it and the page declares one.
+  // Extra params whose value is '' are left out (e.g. an access state that is not known).
+  function pageEvent(name, params) {
+    var merged = {};
+    var allowed = Object.prototype.hasOwnProperty.call(EVENTS, name) ? EVENTS[name] : [];
+    if (toolId && allowed.indexOf('tool_id') !== -1) merged.tool_id = toolId;
+    Object.keys(params || {}).forEach(function (k) { if (params[k] !== '' && params[k] != null) merged[k] = params[k]; });
+    return event(name, merged);
+  }
+  var once = {};
+  // Like pageEvent, but only the first call per page load per event name is sent (completion screens that can re-render).
+  function pageEventOnce(name, params) {
+    if (once[name]) return false;
+    once[name] = true;
+    return pageEvent(name, params);
+  }
+
   window.LiteracyArcadeSite = {
     measurementId: MEASUREMENT_ID,
     isProduction: isProduction,
     enabled: enabled,
     sanitizeUrl: sanitizeUrl,
     event: event,
+    pageEvent: pageEvent,
+    pageEventOnce: pageEventOnce,
+    toolIdFor: toolIdFor,
+    accessState: accessState,
+    toolId: toolId,
+    toolType: toolType,
     eventNames: Object.keys(EVENTS),
     parameterNames: Object.keys(ENUMS),
     schema: JSON.parse(JSON.stringify(EVENTS))
   };
 
   start();
+  // One tool_view per page load on tool pages (never on shared links or non-production hosts: event() refuses).
+  if (toolId && toolType) event('tool_view', { tool_id: toolId, tool_type: toolType });
 })();

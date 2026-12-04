@@ -6,7 +6,7 @@
 
 <script src="shared-link-guard.js"></script>
 <!-- Google Analytics (site-analytics.js): production only, never on shared student links -->
-<script src="site-analytics.js"></script>
+<script src="site-analytics.js" data-la-tool="phonics_knowledge_check" data-la-tool-type="assessment"></script>
 <script src="clarity-optout.js"></script>
 <script type="text/javascript">
     if (!window.__laNoClarity) (function(c,l,a,r,i,t,y){
@@ -1016,7 +1016,16 @@
       el:id => document.getElementById(id),
       state:'checking', retry:null, promptOpen:false,
       returnTo(){ return encodeURIComponent((location.pathname.split('/').pop() + location.search) || 'teacher-dashboard.html'); },
-      track(name){ try { window.LiteracyArcadeAnalytics?.track(name); } catch(e){ /* analytics must never block the gate */ } },
+      track(name){
+        try { window.LiteracyArcadeAnalytics?.track(name); } catch(e){ /* analytics must never block the gate */ }
+        try {
+          const site = window.LiteracyArcadeSite;
+          if(site && name === 'assessment_gate_shown') site.pageEvent('upgrade_prompt_view', { source: 'assessment_gate' });
+          if(site && name === 'assessment_gate_plus_click') site.pageEvent('upgrade_click', { source: 'assessment_gate' });
+        } catch(e){ /* analytics must never block the gate */ }
+      },
+      opened:false,
+      open(state){ try { const site = window.LiteracyArcadeSite; const s = site && site.accessState(state); if(s && !this.opened){ this.opened = true; site.pageEvent('assessment_open', { access_state: s }); } } catch(e){ /* analytics must never block the gate */ } },
       setPageInert(on){
         [this.el('assessmentMain'), document.querySelector('.topbar')].forEach(n => { if(n){ if(on) n.setAttribute('inert', ''); else n.removeAttribute('inert'); } });
       },
@@ -1050,14 +1059,14 @@
       showChecking(){ this.show('Checking your account…', 'One moment while we confirm your Literacy Arcade Plus access.', [], true); },
       checking(){ this.state = 'checking'; this.retry = null; assessmentAccess = 'checking'; if(this.promptOpen) this.showChecking(); },
       unlock(){
-        assessmentAccess = 'paid'; this.state = 'paid'; this.retry = null;
+        assessmentAccess = 'paid'; this.state = 'paid'; this.retry = null; this.open('paid');
         ACCESS_LOCKED_IDS.forEach(id => { const n = this.el(id); if(n) n.removeAttribute('inert'); });
         const note = this.el('accessNote'); if(note) note.hidden = true;
         const gate = this.el('assessmentAccessGate'); if(gate) gate.hidden = true;
         this.promptOpen = false; this.setPageInert(false);
         updateStartBtn();                 // normal rule again: Start needs a chosen section. Nothing starts automatically.
       },
-      blocked(kind, retry){ this.state = kind; this.retry = retry; assessmentAccess = kind; if(this.promptOpen) this.screen(kind, retry); },
+      blocked(kind, retry){ this.state = kind; this.retry = retry; assessmentAccess = kind; this.open(kind); if(this.promptOpen) this.screen(kind, retry); },
       screen(kind, retry){
         const plans = { href:'plus-subscriptions.html', label:'View Plus plans', onClick:() => this.track('assessment_gate_plus_click') };
         const again = { label:'Try again', primary:true, onClick:retry };
@@ -2074,7 +2083,7 @@
     // inert until Plus access is confirmed, so nothing here needs to re-check it.
     function finishedSheet(){ state.started=true; closeWordPopover(false); if(state.running) stopTimer(); state.completed=true; $('startTimerBtn').disabled=true; $('stopTimerBtn').disabled=true; $('timeUpBanner').classList.remove('show'); $('timerHint').textContent=`Finished in ${mmss(state.elapsed)}.`; showResults(); }
 
-    function showResults(){
+    function showResults(){ window.LiteracyArcadeSite && LiteracyArcadeSite.pageEventOnce('assessment_complete');
       closeWordPopover(false); if(state.running) stopTimer(); state.completed=true;
       const r = scoreData();
       // complete card
