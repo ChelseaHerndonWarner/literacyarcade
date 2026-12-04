@@ -14,9 +14,10 @@ const GUARD = read('shared-link-guard.js');
 const SITE = read('site-analytics.js');
 const PROD = 'G-CL8QW5CGB2';
 
-function makeEnv({ hostname = 'literacyarcade.com', pathname = '/shop.html', search = '', referrer = '', guard = true } = {}) {
+function makeEnv({ hostname = 'literacyarcade.com', pathname = '/shop.html', search = '', referrer = '', guard = true, tool = '', toolType = '' } = {}) {
   const appended = [];
-  const document = { referrer, head: { appendChild: (el) => appended.push(el.src) }, createElement: () => ({}) };
+  const attrs = { 'data-la-tool': tool, 'data-la-tool-type': toolType };
+  const document = { referrer, currentScript: { getAttribute: (n) => attrs[n] || null }, head: { appendChild: (el) => appended.push(el.src) }, createElement: () => ({}) };
   const window = {
     location: { hostname, search, href: `https://${hostname}${pathname}${search}` },
     document, URL: global.URL, URLSearchParams: global.URLSearchParams, Date
@@ -162,11 +163,11 @@ const NOT_COVERED = ['google7ecca33871b49060.html', 'privacy-policy.html', 'priv
   'terms-of-use.html', 'texas-tefa.html']; // deliberately deferred (legal pages), redirect stub, site verification
 for (const f of pages) {
   const html = read(f);
-  const loaders = html.split('<script src="site-analytics.js"></script>').length - 1;
+  const loaders = (html.match(/<script src="site-analytics\.js"( data-la-tool="[a-z_]+" data-la-tool-type="[a-z_]+")?><\/script>/g) || []).length;
   if (NOT_COVERED.includes(f)) { assert.strictEqual(loaders, 0, `${f}: deliberately not covered`); continue; }
   assert.strictEqual(loaders, 1, `${f}: exactly one analytics loader`);
   assert.ok(html.indexOf('<script src="shared-link-guard.js"></script>') > -1 &&
-    html.indexOf('<script src="shared-link-guard.js"></script>') < html.indexOf('<script src="site-analytics.js"></script>'), `${f}: guard before loader`);
+    html.indexOf('<script src="shared-link-guard.js"></script>') < html.indexOf('<script src="site-analytics.js"'), `${f}: guard before loader`);
 }
 assert.ok(pages.includes('printable-library.html') && read('printable-library.html').includes('site-analytics.js'), 'Printable Library is covered');
 assert.ok(!/clarity\.ms|clarity-optout|LiteracyArcadeSharedLink\.loadClarity/.test(read('printable-library.html')), 'Clarity not added to the Printable Library');
@@ -188,5 +189,105 @@ const banner = read('site-announcement.js');
 for (const name of ['promo_name', 'banner_location', 'printable_banner', 'eventPrefix']) assert.ok(banner.includes(name), `site-announcement.js still sends ${name}`);
 assert.ok(/gtag\('event', 'tool_open'/.test(read('index.html')) && /gtag\('event', 'category_open'/.test(read('index.html')), 'tool_open and category_open kept');
 assert.ok(read('report-print-gate.js').includes("window.gtag('event', eventName)"), 'report_print events kept');
+
+
+// ── 9. PR B: per-page tool identity, page events, no content ──────────────────
+const events = (e) => sent(e).filter((a) => a[0] === 'event').map((a) => ({ name: a[1], ...plain(a[2]) }));
+{
+  const e = makeEnv({ pathname: '/word-forge.html', tool: 'word_forge', toolType: 'public_game' }); e.load();
+  assert.deepStrictEqual(plain(events(e)), [{ name: 'tool_view', tool_id: 'word_forge', tool_type: 'public_game', transport_type: 'beacon' }], 'tool_view once per load');
+  const S2 = e.window.LiteracyArcadeSite;
+  assert.strictEqual(S2.pageEvent('activity_create'), true);
+  assert.strictEqual(events(e)[1].tool_id, 'word_forge', 'page tool id added automatically');
+  assert.strictEqual(S2.pageEvent('activity_share', { tool_id: 'read_and_race' }), true);
+  assert.strictEqual(events(e)[2].tool_id, 'read_and_race', 'explicit tool id overrides the page default');
+  assert.strictEqual(S2.pageEventOnce('assessment_complete'), true);
+  assert.strictEqual(S2.pageEventOnce('assessment_complete'), false, 'once per page load');
+  assert.strictEqual(events(e).filter((x) => x.name === 'assessment_complete').length, 1);
+  assert.strictEqual(S2.toolIdFor('letterbox-lesson'), 'letterbox_lesson');
+  assert.strictEqual(S2.toolIdFor('not-a-tool'), '');
+  assert.strictEqual(S2.accessState('signed-out'), 'signed_out');
+  assert.strictEqual(S2.accessState('paid'), 'paid');
+  assert.strictEqual(S2.accessState('whatever'), '');
+  // Anything that could carry content is rejected whole.
+  assert.strictEqual(S2.pageEvent('lesson_generate', { item_count_bucket: 'cat,dog' }), false, 'typed words rejected');
+  assert.strictEqual(S2.pageEvent('lesson_generate', { words: 'cat' }), false, 'unknown parameter rejected');
+  assert.strictEqual(S2.pageEvent('printable_filter', { filter_type: 'search_used', filter_value: 'my search text' }), false, 'search text rejected');
+  assert.strictEqual(S2.pageEvent('purchase', { plan: 'plus_annual' }), false, 'no purchase event');
+}
+{
+  const e = makeEnv({ tool: 'not_a_tool', toolType: 'public_game' }); e.load();
+  assert.strictEqual(events(e).length, 0, 'invalid page tool id sends no tool_view');
+  const none = makeEnv(); none.load();
+  assert.strictEqual(events(none).length, 0, 'pages without a tool declaration send no tool_view');
+}
+for (const p of ['activity', 'la_share', 'share', 'shareId']) {
+  const e = makeEnv({ pathname: '/read-and-race.html', search: `?${p}=abc`, tool: 'read_and_race', toolType: 'custom_game' }); e.load();
+  assert.strictEqual(e.window.LiteracyArcadeSite.pageEvent('activity_create'), false, `${p}: shared link sends nothing`);
+  assert.strictEqual(e.window.dataLayer, undefined, `${p}: dataLayer untouched`);
+}
+{ // localhost sends nothing even with a tool declared
+  const e = makeEnv({ hostname: 'localhost', tool: 'word_forge', toolType: 'public_game' }); e.load();
+  assert.strictEqual(e.window.dataLayer, undefined);
+}
+
+// Page declarations: every declared id and type is approved, and each tool id is declared by exactly one page.
+const declared = {};
+for (const f of pages) {
+  const m = read(f).match(/<script src="site-analytics\.js" data-la-tool="([a-z_]+)" data-la-tool-type="([a-z_]+)"><\/script>/);
+  if (!m) continue;
+  assert.ok(S.parameterNames.includes('tool_id') && fs.readFileSync(path.join(ROOT, 'site-analytics.js'), 'utf8').includes(`'${m[1]}'`), `${f}: approved tool id`);
+  assert.ok(['public_game', 'custom_game', 'instruction', 'assessment', 'library', 'calculator'].includes(m[2]), `${f}: approved tool type`);
+  assert.ok(!declared[m[1]], `${m[1]} declared twice`); declared[m[1]] = f;
+}
+assert.strictEqual(Object.keys(declared).length, 21, 'all 21 tools declared');
+assert.notStrictEqual(declared.word_wizard_quest, declared.word_wizard_custom, 'Word Wizard Quest and Custom Word Wizard are distinct');
+
+// Printable ids (catalog pattern) and filter ids (skill, type, season lists) all pass the sender's rules.
+{
+  const e = makeEnv({ pathname: '/printable-library.html', tool: 'printable_library', toolType: 'library' }); e.load();
+  const lib = require('../printable-library-data.js');
+  const S3 = e.window.LiteracyArcadeSite;
+  for (const id of ['cvc-short-a-color-by-code', 'christmas-1', 'a']) assert.strictEqual(S3.event('printable_preview', { resource_id: id }), true, `resource id ${id}`);
+  for (const bad of ['Has Space', 'UPPER', 'a/b', '', 'x'.repeat(80)]) assert.strictEqual(S3.event('printable_preview', { resource_id: bad }), false, `bad resource id ${bad}`);
+  for (const [k, list] of [['skill', lib.PRINTABLE_LIBRARY_SKILLS], ['type', lib.PRINTABLE_LIBRARY_TYPES], ['season', lib.PRINTABLE_LIBRARY_THEMES]]) {
+    assert.ok(list.length > 0, `${k} list readable`);
+    for (const o of list) assert.strictEqual(S3.event('printable_filter', { filter_type: k, filter_value: o.id }), true, `${k} ${o.id} accepted`);
+  }
+  for (const v of ['free', 'plus']) assert.strictEqual(S3.event('printable_filter', { filter_type: 'access', filter_value: v }), true);
+}
+
+// ── 10. PR B hooks: shared modules and page placement ─────────────────────────
+const asg = read('activity-save-guard.js'), pdg = read('plus-download-gate.js'), aug = read('assessment-use-guard.js'), rpg = read('report-print-gate.js');
+for (const [n, src] of [['activity-save-guard', asg], ['plus-download-gate', pdg], ['assessment-use-guard', aug], ['report-print-gate', rpg]]) assert.ok(/pageEvent/.test(src), `${n} reports through the shared sender`);
+assert.ok(/activity_save/.test(asg) && /activity_share/.test(asg) && /upgrade_prompt_view/.test(asg) && /upgrade_click/.test(asg), 'save/share/upgrade events in the save guard');
+assert.ok(/!res\.data\.alreadyShared \|\| res\.data\.replaced/.test(asg), 'a renewed link is not counted as a new share');
+assert.ok(/isRetry/.test(pdg) && /lesson_pdf_request/.test(pdg), 'PDF request counted once per click (not on the sign-in retry)');
+assert.ok(/assessment_open/.test(aug) && /assessment_gate_shown/.test(aug), 'assessment open and gate events');
+assert.ok(/assessment_open/.test(read('phonics-knowledge-check.html')), 'phonics check reports open');
+for (const f of ['quick-letter-knowledge-check', 'quick-letter-sound-check', 'phonics-knowledge-check']) assert.ok(/pageEventOnce\('assessment_complete'\)/.test(read(f + '.html')), `${f}: completion`);
+assert.ok(/pageEvent\('assessment_complete'\)/.test(read('orf-fluency-calculator.html')), 'ORF completion');
+for (const f of ['read-and-race', 'magic-word-road', 'word-wizard-custom', 'robot-word-builder', 'sentence-spinner', 'comprehension-spinner', 'reading-word-spinner', 'vocabulary-flashcards', 'digital-reading-flashcards']) {
+  assert.strictEqual((read(f + '.html').match(/pageEvent\('activity_create'\)/g) || []).length, 1, `${f}: one activity_create hook`);
+}
+const pc = read('phoneme-counter.html');
+assert.ok(/lesson_generate/.test(pc) && /item_count_bucket/.test(pc) && /lesson_pdf_download/.test(pc), 'Phoneme Counter lesson events');
+assert.ok(!/pageEvent\('lesson_generate'[^)]*words/.test(pc), 'no lesson content in lesson_generate');
+const pl = read('printable-library.html');
+for (const n of ['printable_filter', 'printable_preview', 'printable_download_request', 'printable_download_complete', 'printable_download_denied']) assert.ok(pl.includes(`'${n}'`), `library sends ${n}`);
+assert.ok(!/purchase'/.test(SITE.replace(/state_purchase_click|external_purchase_click/g, '')), 'no purchase event');
+const td = read('teacher-dashboard.html');
+assert.strictEqual((td.match(/shareExistingActivity\([^)]*toolType/g) || []).length, 2, 'dashboard passes the activity type when sharing');
+
+// Denial reasons map to the approved list.
+{
+  const src = read('printable-download.js').match(/export function downloadDenialReason[\s\S]*?\n}\n/)[0].replace('export ', '');
+  const fn = vm.runInNewContext(src + ';downloadDenialReason');
+  const approved = ['plus_required', 'limit', 'sign_in', 'unavailable', 'error'];
+  for (const [code, want] of [['functions/permission-denied', 'plus_required'], ['functions/unauthenticated', 'sign_in'], ['functions/resource-exhausted', 'limit'],
+    ['functions/aborted', 'limit'], ['functions/not-found', 'unavailable'], ['functions/internal', 'error'], [undefined, 'error']]) {
+    assert.strictEqual(fn(code ? { code } : null), want, String(code)); assert.ok(approved.includes(fn(code ? { code } : null)));
+  }
+}
 
 console.log('site-analytics: all checks passed');

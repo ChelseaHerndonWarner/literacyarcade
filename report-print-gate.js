@@ -44,6 +44,11 @@ onAuthStateChanged(
   }
 );
 
+// Aggregate analytics (site-analytics.js): counts only, never titles, words, names or ids. Silent no-op when analytics are off.
+function laEvent(name, params) {
+  try { if (window.LiteracyArcadeSite) window.LiteracyArcadeSite.pageEvent(name, params); } catch (e) { /* analytics must never block this */ }
+}
+
 function track(eventName) {
   try {
     if (typeof window.gtag === 'function') window.gtag('event', eventName);
@@ -263,11 +268,13 @@ async function guardReportPrint(printFn, triggerElement) {
   }
   if (entitlement.status === 'signed-out') {
     track('report_print_attempt_signed_out');
+    laEvent('upgrade_prompt_view', { source: 'report_print' });
     openSignedOutModal();
     return;
   }
   if (entitlement.status === 'free') {
     track('report_print_attempt_free');
+    laEvent('upgrade_prompt_view', { source: 'report_print' });
     openFreeAccountModal();
     return;
   }
@@ -276,6 +283,7 @@ async function guardReportPrint(printFn, triggerElement) {
 
 function trackUpgradeClick() {
   track('report_upgrade_click');
+  laEvent('upgrade_click', { source: 'report_print' });
 }
 
 document.addEventListener('click', (event) => {

@@ -27,6 +27,11 @@ import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase
 
 const PLUS_PLANS_URL = 'plus-subscriptions.html';
 
+// Aggregate analytics (site-analytics.js): counts only, never titles, words, names or ids. Silent no-op when analytics are off.
+function laEvent(name, params) {
+  try { if (window.LiteracyArcadeSite) window.LiteracyArcadeSite.pageEvent(name, params); } catch (e) { /* analytics must never block this */ }
+}
+
 function isPaidPlan(plan) {
   const normalizedPlan = String(plan || '').trim().toLowerCase();
   return normalizedPlan === 'plus' || normalizedPlan === 'family';
@@ -179,6 +184,10 @@ function renderModal({ heading, body, primary, secondary }) {
 
   document.body.appendChild(backdrop);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+  backdrop.addEventListener('click', (e) => {
+    const link = e.target.closest && e.target.closest('a[href]');
+    if (link && link.getAttribute('href') === PLUS_PLANS_URL) laEvent('upgrade_click', { source: 'lesson_pdf' });
+  });
   document.getElementById(`${MODAL_ID}-close`).addEventListener('click', closeModal);
 
   if (primary && primary.onClick) {
@@ -199,6 +208,7 @@ function renderModal({ heading, body, primary, secondary }) {
 }
 
 function openSignedOutModal(onSignIn) {
+  laEvent('upgrade_prompt_view', { source: 'lesson_pdf' });
   renderModal({
     heading: 'Sign in with Plus to download this PDF',
     body: 'Downloading a printable Letterbox Lesson PDF requires an active Literacy Arcade Plus or Plus Family plan. Phoneme Counter itself stays free to use — sign in with your Plus account to continue.',
@@ -208,6 +218,7 @@ function openSignedOutModal(onSignIn) {
 }
 
 function openFreeAccountModal() {
+  laEvent('upgrade_prompt_view', { source: 'lesson_pdf' });
   renderModal({
     heading: 'Upgrade to Plus to download this PDF',
     body: 'Your free account can still build and use Letterbox Lessons, but downloading a printable lesson PDF requires an active Plus plan.',
@@ -239,15 +250,17 @@ function openUnknownStatusModal(retry) {
  * re-run this same check. downloadFn is only invoked for signed-in
  * accounts with an active Plus/Plus Family plan.
  */
-async function guardPlusDownload(downloadFn, triggerElement) {
+async function guardPlusDownload(downloadFn, triggerElement, isRetry = false) {
   triggerEl = triggerElement || document.activeElement;
 
   await authReady;
+  // One request per click: the re-run after signing in (isRetry) is the same request.
   if (!currentUser) {
+    if (!isRetry) laEvent('lesson_pdf_request', { access_state: 'signed_out' });
     openSignedOutModal(async () => {
       const user = await window.LiteracyArcadeToolAccess?.requireSignIn?.();
       if (!user) return; // gate was closed without signing in
-      guardPlusDownload(downloadFn, triggerEl);
+      guardPlusDownload(downloadFn, triggerEl, true);
     });
     return;
   }
@@ -255,14 +268,16 @@ async function guardPlusDownload(downloadFn, triggerElement) {
   const entitlement = await getEntitlement();
 
   if (entitlement.status === 'paid') {
+    if (!isRetry) laEvent('lesson_pdf_request', { access_state: 'paid' });
     downloadFn();
     return;
   }
   if (entitlement.status === 'free' || entitlement.status === 'signed-out') {
+    if (!isRetry) laEvent('lesson_pdf_request', { access_state: 'free' });
     openFreeAccountModal();
     return;
   }
-  openUnknownStatusModal(() => guardPlusDownload(downloadFn, triggerEl));
+  openUnknownStatusModal(() => guardPlusDownload(downloadFn, triggerEl, isRetry));
 }
 
 export { guardPlusDownload, getEntitlement };

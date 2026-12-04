@@ -1864,7 +1864,7 @@ async function shareActivity(id, activity) {
       // The server builds the public copy from the saved activity (no credit; allowed when read-only).
       const { shareExistingActivity } = await import('./activity-save-guard.js');
       const days = Number(document.getElementById('shareExpiryDays').value) || 14;
-      const result = await shareExistingActivity(id, { days });
+      const result = await shareExistingActivity(id, { days, toolType: activity.toolType || activity.activityType });
       shareId = result.shareId;
       expiresAtMillis = result.expiresAtMillis;
       const idx = allActivities.findIndex(a => a.id === id);
@@ -3133,7 +3133,7 @@ async function renewOrReplaceShareLink(action) {
   btn.disabled = true;
   try {
     const { shareExistingActivity } = await import('./activity-save-guard.js');
-    const result = await shareExistingActivity(activityId, { action, days });
+    const result = await shareExistingActivity(activityId, { action, days, toolType: type });
     const idx = allActivities.findIndex(a => a.id === activityId);
     if (idx !== -1) {
       allActivities[idx].shareId = result.shareId;

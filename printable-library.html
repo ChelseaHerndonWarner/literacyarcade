@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <script src="shared-link-guard.js"></script>
 <!-- Google Analytics (site-analytics.js): production only. Clarity is intentionally not on this page. -->
-<script src="site-analytics.js"></script>
+<script src="site-analytics.js" data-la-tool="printable_library" data-la-tool-type="library"></script>
 <title>Printable Library — Literacy Arcade</title>
 <meta name="robots" content="noindex, nofollow" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -661,6 +661,13 @@
 
     const state = { search: '', skillArea: 'all', type: 'all', theme: 'all', access: 'all' };
 
+    // Anonymous usage counts only: approved resource ids and filter ids, never search text. Failures never affect the page.
+    function track(name, params) {
+      try { if (window.LiteracyArcadeSite) window.LiteracyArcadeSite.pageEvent(name, params); } catch (e) { /* analytics must never break the library */ }
+    }
+    const FILTER_EVENT_TYPE = { skillArea: 'skill', type: 'type', theme: 'season' };
+    let searchReported = false; // search_used once per typing session, not per keystroke
+
     const searchInput = document.getElementById('librarySearch');
     const accessFilter = document.getElementById('accessFilter');
     const quickSearches = document.getElementById('quickSearches');
@@ -689,7 +696,11 @@
         .forEach((option) => element.add(new Option(option.label, option.id)));
       // Browsers can restore a previous choice on back/refresh; start in sync with `state`.
       element.value = 'all';
-      element.addEventListener('change', () => { state[key] = element.value; render(); });
+      element.addEventListener('change', () => {
+        state[key] = element.value;
+        if (element.value !== 'all') track('printable_filter', { filter_type: FILTER_EVENT_TYPE[key], filter_value: element.value });
+        render();
+      });
     });
     searchInput.value = '';
 
@@ -887,6 +898,7 @@
     // This check is only the user experience. The getPrintableDownload Cloud Function enforces
     // sign-in and plan before returning a PDF; no PDF path or URL exists anywhere in this page.
     async function startDownload(resource, button) {
+      track('printable_download_request', { resource_id: resource.id });
       button.disabled = true;
       setDownloadStatus('Checking your sign-in…');
       try {
@@ -921,9 +933,11 @@
       try {
         helpers = await import('./printable-download.js');
         await helpers.downloadPrintable(resource.id);
+        track('printable_download_complete', { resource_id: resource.id });
         status.textContent = 'Your download has started.';
       } catch (error) {
         console.warn('Printable download failed.', error?.code || error);
+        track('printable_download_denied', { resource_id: resource.id, reason: helpers ? helpers.downloadDenialReason(error) : 'error' });
         status.textContent = helpers
           ? helpers.downloadErrorMessage(error)
           : 'We could not download this PDF. Please try again.';
@@ -931,6 +945,8 @@
           const link = document.createElement('a');
           link.href = 'plus-subscriptions.html';
           link.textContent = 'See Plus plans';
+          track('upgrade_prompt_view', { source: 'printable_download' });
+          link.addEventListener('click', () => track('upgrade_click', { source: 'printable_download' }));
           status.append(' ', link);
         }
       } finally {
@@ -990,12 +1006,15 @@
 
     searchInput.addEventListener('input', () => {
       state.search = searchInput.value.trim().toLowerCase();
+      if (!state.search) searchReported = false;
+      else if (!searchReported) { searchReported = true; track('printable_filter', { filter_type: 'search_used', filter_value: 'yes' }); }
       render();
     });
     accessFilter.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-access]');
       if (!btn) return;
       setAccess(btn.dataset.access);
+      if (btn.dataset.access !== 'all') track('printable_filter', { filter_type: 'access', filter_value: btn.dataset.access });
       render();
     });
     quickSearches.addEventListener('click', (e) => {
@@ -1004,6 +1023,8 @@
       const term = chip.dataset.term === state.search ? '' : chip.dataset.term;
       searchInput.value = term;
       state.search = term;
+      searchReported = Boolean(term);
+      if (term) track('printable_filter', { filter_type: 'search_used', filter_value: 'yes' });
       render();
     });
     clearFilters.addEventListener('click', resetAll);
@@ -1013,7 +1034,10 @@
       const card = e.target.closest('.resource-card');
       if (!card) return;
       const resource = PRINTABLE_LIBRARY_RESOURCES.find((r) => r.id === card.dataset.id);
-      if (resource) openPreview(resource);
+      if (resource) {
+        track('printable_preview', { resource_id: resource.id });
+        openPreview(resource);
+      }
     });
     previewContent.addEventListener('click', (e) => {
       const button = e.target.closest('button[data-download]');

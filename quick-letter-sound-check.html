@@ -5,7 +5,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script src="shared-link-guard.js"></script>
   <!-- Google Analytics (site-analytics.js): production only, never on shared student links -->
-  <script src="site-analytics.js"></script>
+  <script src="site-analytics.js" data-la-tool="quick_letter_sound" data-la-tool-type="assessment"></script>
 <script src="clarity-optout.js"></script>
 <script type="text/javascript">
     // Only load Clarity for teacher setup, not shared student games
@@ -1182,7 +1182,7 @@
     // Mastery-referenced proficiency bands (CORE-style): >=90% Benchmark, 60-89% Developing, <60% Needs support.
     function bandFor(correct,total){ const p = total ? correct/total : 0; if(p>=0.9) return ['Benchmark','band-bench','bench']; if(p>=0.6) return ['Developing','band-dev','dev']; return ['Needs support','band-need','need']; }
     function pbandHtml(c,t){ const [lab,,k]=bandFor(c,t); return `<span class="pband ${k}">${lab}</span>`; }
-    function showResults(){
+    function showResults(){ window.LiteracyArcadeSite && LiteracyArcadeSite.pageEventOnce('assessment_complete');
       closeResponsePopover(true); if(state.running) stopTimer(); state.completed=true;
       const r=scoreData(); updateCompleteSummary();
       const timed = state.timer ? ` \u00b7 ${r.time}` : '';

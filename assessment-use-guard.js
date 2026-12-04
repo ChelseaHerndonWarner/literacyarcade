@@ -25,8 +25,16 @@ const PLUS_PLANS_URL = 'plus-subscriptions.html';
 const LOGIN_URL = 'teacher-login.html';
 const DASHBOARD_URL = 'teacher-dashboard.html';
 
+// Aggregate analytics (site-analytics.js): counts only, never titles, words, names or ids. Silent no-op when analytics are off.
+function laEvent(name, params) {
+  try { if (window.LiteracyArcadeSite) window.LiteracyArcadeSite.pageEvent(name, params); } catch (e) { /* analytics must never block this */ }
+}
+
 function trackClarityEvent(name) {
   window.LiteracyArcadeAnalytics?.track(name);
+  // Same moments, aggregate Google Analytics events (gate shown / Plus plans clicked).
+  if (name === 'assessment_gate_shown') laEvent('upgrade_prompt_view', { source: 'assessment_gate' });
+  if (name === 'assessment_gate_plus_click') laEvent('upgrade_click', { source: 'assessment_gate' });
 }
 
 function isPaidPlan(plan) {
@@ -245,6 +253,10 @@ function renderUnknownStatusOverlay(onRetry) {
 export async function guardAssessmentAccess(toolName) {
   renderLoadingOverlay();
   const entitlement = await getAssessmentEntitlement();
+
+  // assessment_open: an adult opened this assessment, with the access outcome (never anything about students).
+  const openState = window.LiteracyArcadeSite ? window.LiteracyArcadeSite.accessState(entitlement.status) : '';
+  if (openState) laEvent('assessment_open', { access_state: openState });
 
   if (entitlement.status === 'paid') {
     removeOverlay();

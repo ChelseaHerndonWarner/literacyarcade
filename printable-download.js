@@ -18,6 +18,18 @@ export async function downloadPrintable(id) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+// A coarse, fixed reason for analytics (never the message text). Values match the approved `reason` list.
+export function downloadDenialReason(error) {
+  switch (error?.code) {
+    case 'functions/permission-denied': return 'plus_required';
+    case 'functions/unauthenticated': return 'sign_in';
+    case 'functions/resource-exhausted':
+    case 'functions/aborted': return 'limit';
+    case 'functions/not-found': return 'unavailable';
+    default: return 'error';
+  }
+}
+
 // A short, plain message for the preview window.
 export function downloadErrorMessage(error) {
   switch (error?.code) {

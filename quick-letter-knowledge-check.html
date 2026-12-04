@@ -5,7 +5,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script src="shared-link-guard.js"></script>
   <!-- Google Analytics (site-analytics.js): production only, never on shared student links -->
-  <script src="site-analytics.js"></script>
+  <script src="site-analytics.js" data-la-tool="quick_letter_knowledge" data-la-tool-type="assessment"></script>
 
   <script src="clarity-optout.js"></script>
   <script type="text/javascript">
@@ -965,7 +965,7 @@
     function backToSetup(){ if(state.running) stopTimer(); showLeft('overviewPanel'); showControls(null); $('rightHeading').textContent='Assessment Details'; $('rightSubhead').textContent='Set up the assessment, then start when the student begins.'; }
 
     function metric(label,value){ return `<div class="metric"><span>${label}</span><b>${value}</b></div>`; }
-    function showResults(){
+    function showResults(){ window.LiteracyArcadeSite && LiteracyArcadeSite.pageEventOnce('assessment_complete');
       closeResponsePopover(true); if(state.running) stopTimer(); if(!state.completed) state.completed=true;
       const r=scoreData(); updateSummary(); updateCompleteSummary();
       $('resultsMeta').textContent=`${studentName()} · ${formatDate($('assessmentDate').value)} · ${gradeText('Not selected')} · ${yearText('Not selected')} · Mixed Uppercase/Lowercase · Form ${state.form}`;
