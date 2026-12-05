@@ -608,6 +608,7 @@
     /* Image fills the card. Full-image cards use contain (nothing cropped); the rest cover. */
     .assess-media {
       position: absolute;
+      display: block;
       inset: 0;
       background: linear-gradient(135deg, var(--mint), var(--cream) 52%, var(--lavender));
     }
@@ -629,6 +630,7 @@
     /* Bottom panel: title + Open at rest; description + tags roll up on hover/focus. */
     .assess-panel {
       position: absolute;
+      display: block;
       left: 0; right: 0; bottom: 0;
       padding: 15px 20px 16px;
       background: var(--white);
@@ -727,13 +729,32 @@
       color: var(--violet);
     }
 
-    /* Touch / no-hover: stack the full image over an always-open panel (no hover needed).
-       position:static clears the base absolute offsets so media/panel flow normally. */
-    @media (hover: none) {
-      .assess-card { aspect-ratio: auto; }
-      .assess-media { position: static; aspect-ratio: 16 / 10; }
-      .assess-panel { position: static; box-shadow: none; border-top: 1px solid var(--border); }
-      .assess-details { max-height: none; opacity: 1; margin-top: 11px; }
+    /* Touch / no-hover: stack the image over an always-open panel (no hover needed). The media and
+       panel are display:block in their base rules, so position:static is all that is needed here.
+       Spacing follows the Fluency cards (16:8.5 image, 18px 20px panel padding). */
+    @media (hover: none), (pointer: coarse) {
+      .assess-card,
+      .assess-card:hover,
+      .assess-card:focus-visible {
+        aspect-ratio: auto;
+        transform: none;
+        box-shadow: 0 2px 12px rgba(26,26,46,.08);
+      }
+      .assess-card:hover .assess-media img,
+      .assess-card:focus-visible .assess-media img { transform: none; }
+
+      .assess-media { position: relative; aspect-ratio: 16 / 8.5; overflow: hidden; }
+      .assess-media img,
+      .assess-media--full img { position: absolute; inset: 0; object-fit: cover; object-position: top center; }
+      /* Word Wizard's screenshot is 1.6:1; keep it whole rather than cropping it. */
+      .assess-card[href="word-wizard-custom.html"] .assess-media img { object-fit: contain; object-position: center; }
+
+      .assess-panel { position: static; padding: 18px 20px 20px; box-shadow: none; border-top: 1px solid var(--border); }
+      .assess-panel-head { align-items: flex-start; }
+      .assess-name { min-width: 0; }
+      .assess-action { padding-top: 2px; }
+      .assess-details { max-height: none; opacity: 1; margin-top: 10px; }
+      .assess-chips { gap: 6px; }
     }
 
     /* ── Closing section: share callout + next-step callout ── */
