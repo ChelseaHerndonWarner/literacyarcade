@@ -478,32 +478,12 @@
     .sheet-stage .sample-tag { right: 5px; }
   }
 
-  /* ── Footer — same as game-library.html ── */
-  .footer { background: var(--ink); color: rgba(255,255,255,.72); padding: 34px 0 18px; box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
-  .footer-inner { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 28px; padding-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,.12); }
-  .footer-inner > * { min-width: 0; }
-  .footer-brand .nav-logo { color: var(--white); }
-  .footer-desc { margin-top: 8px; font-size: .9rem; max-width: 340px; line-height: 1.45; }
-  .footer-col-title { font-family: var(--font-head); font-weight: 800; color: var(--white); font-size: .95rem; margin-bottom: 8px; }
-  .footer-links { list-style: none; display: flex; flex-direction: column; gap: 2px; }
-  .footer-links a { color: inherit; font-size: .9rem; display: inline-flex; align-items: center; min-height: 32px; }
-  .footer-links a:hover { color: var(--teal); }
-  .footer-bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-top: 14px; font-size: .82rem; min-width: 0; }
-  .footer-bottom > * { min-width: 0; max-width: 100%; }
-
-  @media (max-width: 768px) {
-    .footer-inner { grid-template-columns: 1fr; gap: 28px; }
-    .footer-links { gap: 4px; }
-    .footer-links a { min-height: 44px; }
-    .footer-bottom { flex-direction: column; align-items: center; text-align: center; }
-    .footer-brand .nav-logo { justify-content: center; }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
     .resource-card, .sheet { transition: none; }
   }
 </style>
+  <link rel="stylesheet" href="site-footer.css" />
 </head>
 <body data-tool-id="printable-library" data-tool-name="Printable Library">
 
@@ -605,7 +585,7 @@
     <div id="previewContent"></div>
   </dialog>
 
-  <footer class="footer" aria-label="Site footer">
+  <footer class="footer">
     <div class="container">
       <div class="footer-inner">
         <div class="footer-brand">
@@ -615,17 +595,21 @@
           </a>
           <p class="footer-desc">Science of Reading–aligned tools for teachers, tutors, interventionists, and homeschool families.</p>
         </div>
+  
         <div>
           <div class="footer-col-title">Explore</div>
           <ul class="footer-links">
-            <li><a href="shop.html">Shop</a></li>
-            <li><a href="plus-subscriptions.html">Plus Plans</a></li>
             <li><a href="assessments.html">Assessments</a></li>
-            <li><a href="fluency.html">Fluency</a></li>
             <li><a href="build-and-play.html">Build &amp; Play</a></li>
+            <li><a href="fluency.html">Fluency</a></li>
+            <li><a href="teacher-tools.html">Teacher Tools</a></li>
+            <li><a href="printable-library.html">Printable Library</a></li>
+            <li><a href="plus-subscriptions.html">Plus Plans</a></li>
+            <li><a href="shop.html">Shop</a></li>
             <li><a href="teacher-dashboard.html">My Dashboard</a></li>
           </ul>
         </div>
+  
         <div>
           <div class="footer-col-title">Support</div>
           <ul class="footer-links">
@@ -634,11 +618,13 @@
             <li><a href="terms-of-use.html">Terms of Use</a></li>
             <li><a href="refund-policy.html">Billing &amp; Refunds</a></li>
             <li><a href="mailto:hello@literacyarcade.com">Contact</a></li>
+            <li><a href="https://www.linkedin.com/company/literacy-arcade" target="_blank" rel="noopener">LinkedIn</a></li>
           </ul>
         </div>
       </div>
+  
       <div class="footer-bottom">
-        <p>© 2026 Literacy Arcade.</p>
+        <p>© 2026 Literacy Arcade LLC. All rights reserved.</p>
       </div>
     </div>
   </footer>
