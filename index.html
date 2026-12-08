@@ -1213,28 +1213,8 @@
 
   .trust-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--teal); }
 
-  .footer {
-    background: var(--ink);
-    color: rgba(255,255,255,.72);
-    padding: 34px 0 18px;
-  }
-  .footer-inner {
-    display: grid;
-    grid-template-columns: 2fr 1fr 1fr;
-    gap: 28px;
-    padding-bottom: 20px;
-    border-bottom: 1px solid rgba(255,255,255,.12);
-  }
-  .footer-brand .nav-logo { color: var(--white); }
-  .footer-desc { margin-top: 8px; font-size: .9rem; max-width: 340px; line-height: 1.45; }
   .footer-directory-note a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   .footer-directory-note a:hover { color: var(--teal); }
-  .footer-col-title { font-family: var(--font-head); font-weight: 800; color: var(--white); font-size: .95rem; margin-bottom: 8px; }
-  .footer-links { list-style: none; display: flex; flex-direction: column; gap: 2px; }
-  .footer-links a, .footer-links span { color: inherit; font-size: .9rem; }
-  .footer-links a { display: inline-flex; align-items: center; min-height: 32px; }
-  .footer-links a:hover { color: var(--teal); }
-  .footer-bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-top: 14px; font-size: .82rem; }
 
   @media (max-width: 900px) {
     .category-grid { grid-template-columns: 1fr; }
@@ -1388,13 +1368,6 @@
     .hero { text-align: center; }
     .hero-sub, .hero-support { margin-left: auto; margin-right: auto; }
     .hero-stage { margin: 0 auto; }
-    .footer { padding: 36px 0 18px; }
-    .footer-inner { grid-template-columns: 1fr 1fr; gap: 22px 18px; padding-bottom: 20px; }
-    .footer-brand { grid-column: 1 / -1; }
-    .footer-desc { margin-top: 8px; }
-    .footer-col-title { margin-bottom: 8px; }
-    .footer-links { gap: 8px; }
-    .footer-bottom { flex-direction: column; text-align: center; gap: 6px; padding-top: 14px; }
 
     .section { padding: 44px 0; }
     .section-sm { padding: 32px 0; }
@@ -1421,6 +1394,7 @@
 </style>
   <link rel="stylesheet" href="plus-popup.css" />
   <link rel="stylesheet" href="site-announcement.css" />
+  <link rel="stylesheet" href="site-footer.css" />
 </head>
 <body>
 
@@ -1839,7 +1813,7 @@
 
   </main>
 
-  <footer class="footer" aria-label="Site footer">
+  <footer class="footer">
     <div class="container">
       <div class="footer-inner">
         <div class="footer-brand">
@@ -1850,20 +1824,21 @@
           <p class="footer-desc">Science of Reading–aligned tools for teachers, tutors, interventionists, and homeschool families.</p>
           <p class="footer-desc footer-directory-note">Literacy Arcade is listed in the <a href="https://learningcorner.co/knowledge-base/directory/literacy-arcade" target="_blank" rel="noopener noreferrer">Learning Corner Homeschool Resources Directory</a>.</p>
         </div>
-
+  
         <div>
           <div class="footer-col-title">Explore</div>
           <ul class="footer-links">
-            <li><a href="shop.html">Shop</a></li>
-            <li><a href="plus-subscriptions.html">Plus Plans</a></li>
             <li><a href="assessments.html">Assessments</a></li>
-            <li><a href="fluency.html">Fluency</a></li>
             <li><a href="build-and-play.html">Build &amp; Play</a></li>
+            <li><a href="fluency.html">Fluency</a></li>
             <li><a href="teacher-tools.html">Teacher Tools</a></li>
+            <li><a href="printable-library.html">Printable Library</a></li>
+            <li><a href="plus-subscriptions.html">Plus Plans</a></li>
+            <li><a href="shop.html">Shop</a></li>
             <li><a href="teacher-dashboard.html">My Dashboard</a></li>
           </ul>
         </div>
-
+  
         <div>
           <div class="footer-col-title">Support</div>
           <ul class="footer-links">
@@ -1876,9 +1851,9 @@
           </ul>
         </div>
       </div>
-
+  
       <div class="footer-bottom">
-        <p>© 2026 Literacy Arcade.</p>
+        <p>© 2026 Literacy Arcade LLC. All rights reserved.</p>
       </div>
     </div>
   </footer>

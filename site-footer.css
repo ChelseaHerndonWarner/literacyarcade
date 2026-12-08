@@ -1,0 +1,85 @@
+/* Literacy Arcade shared site footer.
+   One footer design for the public pages (home, category, legal, informational and state pages). Games, interactive
+   tools, active assessments and dashboards keep their own minimal footers and do NOT use this file.
+   Markup: <footer class="footer"> with .footer-inner (.footer-brand, two columns of .footer-links) and .footer-bottom.
+   Desktop values are the long-standing site footer values; the mobile block (<= 768px) is the compact layout.
+   Colours use the site palette with literal fallbacks so the file works on pages that define different variables. */
+
+.footer {
+  background: var(--ink, #1A1A2E);
+  color: rgba(255,255,255,.72);
+  padding: 34px 0 18px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+  text-align: left;
+}
+.footer-inner {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 28px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(255,255,255,.12);
+}
+.footer-inner > * { min-width: 0; }
+.footer-brand .nav-logo { color: var(--white, #FFFFFF); }
+.footer-desc {
+  margin-top: 8px;
+  font-size: .9rem;
+  max-width: 340px;
+  line-height: 1.45;
+}
+.footer-col-title {
+  font-family: var(--font-head, 'Nunito', sans-serif);
+  font-weight: 800;
+  color: var(--white, #FFFFFF);
+  font-size: .95rem;
+  margin-bottom: 8px;
+}
+.footer-links { list-style: none; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; }
+.footer-links a { display: inline-flex; align-items: center; min-height: 32px; font-size: .9rem; }
+.footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  font-size: .82rem;
+  min-width: 0;
+}
+.footer-bottom > * { min-width: 0; max-width: 100%; }
+
+/* Explicit text colours so page-level rules such as `p, li { color }` (the legal pages had one) cannot reach the footer. */
+.footer .footer-desc,
+.footer .footer-links li,
+.footer .footer-bottom p { color: inherit; margin-bottom: 0; }
+.footer .footer-links li,
+.footer .footer-bottom p { font-size: inherit; line-height: inherit; max-width: none; }
+.footer .footer-links a { color: inherit; text-decoration: none; }
+
+/* Hover colour only on devices that really hover, so a tapped link does not stay teal on touch screens. */
+@media (hover: hover) and (pointer: fine) {
+  .footer .footer-links a:hover { color: var(--teal, #2EC4B6); }
+}
+/* Keyboard focus is always visible (amber, as elsewhere on the site). */
+.footer a:focus-visible {
+  outline: 3px solid var(--amber, #FFB830);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Compact two-column mobile footer. Links keep a 36px row (text plus padding, no visible gaps). */
+@media (max-width: 768px) {
+  .footer { padding: 24px 0 calc(14px + env(safe-area-inset-bottom, 0px)); }
+  .footer-inner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+    padding-bottom: 12px;
+  }
+  .footer-brand { grid-column: 1 / -1; }
+  .footer-brand .nav-logo { gap: 9px; font-size: 1.05rem; }
+  .footer-brand .nav-logo-icon { width: 30px; height: 30px; }
+  .footer-desc { margin-top: 8px; max-width: none; font-size: .84rem; line-height: 1.45; }
+  .footer-col-title { font-size: .9rem; margin-bottom: 2px; }
+  .footer-links { gap: 0; }
+  .footer-links a { min-height: var(--footer-link-h, 36px); }
+  .footer-bottom { padding-top: 12px; gap: 6px; }
+}
