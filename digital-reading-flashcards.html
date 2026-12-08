@@ -552,6 +552,30 @@
       .fs-btn { width:130px; min-width:130px; padding-left:12px; padding-right:12px; }
       .fs-btns { gap:10px; }
     }
+    /* Phones: the card word scales with the screen so the whole word always fits
+       (card inner width = 100vw - 88px). Sizes are capped at the existing values. */
+    @media (max-width:540px) {
+      .flashcard { padding: 40px 20px; }
+      .flash-word { font-size: min(64px, calc((100vw - 88px) / 4.5)); }
+      .flash-word.long-word  { font-size: min(42px, calc((100vw - 88px) / 6.6)); }
+      .flash-word.xlong-word { font-size: min(28px, calc((100vw - 88px) / 8)); }
+    }
+    /* Phones: keep the whole word and all three buttons inside the screen. */
+    @media (max-width:540px) {
+      #fsMode { padding: 64px 12px 104px; }
+      .fs-word { font-size: 20vw; padding: 0; }
+      .fs-word.long-word  { font-size: 12vw; }
+      .fs-word.xlong-word { font-size: 8vw; }
+      .fs-lbl { left: 16px; max-width: calc(100vw - 150px); }
+      .fs-exit { right: 14px; }
+      .fs-prog { left: 16px; }
+      .fs-btns { left: 12px; right: 12px; bottom: 48px; transform: none; gap: 8px; }
+      .fs-btn { flex: 1 1 0; width: auto; min-width: 0; padding: 12px 6px; font-size: 14px; line-height: 1.2; }
+      .fs-btn:hover { transform: none; }
+    }
+    @media (max-width:360px) {
+      .fs-btn { font-size: 12px; padding: 12px 4px; }
+    }
 
     /* ── FINISH ── */
     .finish-overlay { display:none; position:fixed; inset:0; background:rgba(26,26,46,.55); z-index:300; align-items:center; justify-content:center; }
@@ -689,6 +713,16 @@
       .phonics-row { grid-template-columns:1fr; }
       .tab { font-size:10px; padding:8px 4px; }
       .topbar-btns .tbar-btn:not(.fs) { display:none; }
+    }
+
+    /* Mobile header: keep the icon, drop the wordmark and divider, let the tool
+       title wrap onto two lines so the sound / All tools controls stay on screen. */
+    @media (max-width:540px) {
+      .la-header { padding: 0 12px; gap: 8px; }
+      .la-logo-group { flex-shrink: 1; min-width: 0; gap: 10px; }
+      .la-wordmark, .la-pipe { display: none; }
+      .la-tool-name { font-size: 15px; line-height: 1.15; white-space: normal; min-width: 0; }
+      .hdr-btns { flex-shrink: 0; }
     }
   </style>
 </head>
@@ -1427,7 +1461,27 @@ function applyWordClass(word) {
   el.classList.toggle('xlong-word', isXLong);
   fEl.classList.toggle('long-word',  isLong);
   fEl.classList.toggle('xlong-word', isXLong);
+  fitWordToWidth(el);
+  fitWordToWidth(fEl);
 }
+
+// Phones only: if a (custom) word is still wider than its box, shrink it until it
+// fits so the whole word stays visible. Words that already fit are left alone.
+function fitWordToWidth(el) {
+  el.style.fontSize = '';
+  if (!window.matchMedia('(max-width:540px)').matches || !el.clientWidth) return;
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  while (el.scrollWidth > el.clientWidth + 1 && size > 14) {
+    size -= 2;
+    el.style.fontSize = size + 'px';
+  }
+}
+window.addEventListener('resize', () => {
+  const w = document.getElementById('fsWord');
+  const f = document.getElementById('flashWord');
+  if (w) fitWordToWidth(w);
+  if (f) fitWordToWidth(f);
+});
 
 // ═══════════════════════════════════════════════════
 // TAB SWITCHING
@@ -1666,7 +1720,7 @@ function backToSetup() {
 // ═══════════════════════════════════════════════════
 // FULLSCREEN
 // ═══════════════════════════════════════════════════
-function openFS()  { $('fsMode').classList.add('open'); }
+function openFS()  { $('fsMode').classList.add('open'); fitWordToWidth($('fsWord')); }
 function closeFS() { $('fsMode').classList.remove('open'); }
 function fsMissed(){ markMissed(); }
 function fsNext()  { nextCard(); }
