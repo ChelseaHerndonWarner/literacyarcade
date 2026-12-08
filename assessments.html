@@ -433,6 +433,7 @@
 
     .assess-media {
       position: absolute;
+      display: block;
       inset: 0;
       background: linear-gradient(135deg, var(--mint), var(--cream) 52%, var(--lavender));
     }
@@ -451,6 +452,7 @@
 
     .assess-panel {
       position: absolute;
+      display: block;
       left: 0;
       right: 0;
       bottom: 0;
@@ -552,10 +554,41 @@
       opacity: .85;
     }
 
-    @media (hover: none) {
-      .assess-card { aspect-ratio: auto; min-height: 410px; }
-      .assess-panel { height: 56%; }
-      .assess-details { max-height: 220px; opacity: 1; margin-top: 12px; }
+    /* Touch / no-hover: stack the image over an always-open panel with natural height (no hover needed).
+       The media and panel are display:block in their base rules, so position:static is all they need.
+       Spacing follows the Fluency and Build & Play cards; the 1.83:1 image frame matches the screenshots,
+       so nothing is cropped. Hover selectors are repeated so a sticky
+       :hover on iOS cannot bring back the fixed-height overlay. */
+    @media (hover: none), (pointer: coarse) {
+      .assess-card,
+      .assess-card:hover,
+      .assess-card:focus-visible {
+        aspect-ratio: auto;
+        transform: none;
+        box-shadow: 0 2px 12px rgba(26,26,46,.08);
+      }
+      .assess-card:hover .assess-media img,
+      .assess-card:focus-visible .assess-media img { transform: none; }
+      .assess-media { position: relative; aspect-ratio: 1.83 / 1; overflow: hidden; }
+      .assess-media img { position: absolute; inset: 0; object-fit: cover; object-position: top center; }
+      .assess-panel,
+      .assess-card:hover .assess-panel,
+      .assess-card:focus-visible .assess-panel {
+        position: static;
+        height: auto;
+        overflow: visible;
+        padding: 18px 20px 20px;
+        box-shadow: none;
+        border-top: 1px solid var(--border);
+      }
+      .assess-panel-head { align-items: flex-start; }
+      .assess-name { min-width: 0; font-size: 1.15rem; }
+      .assess-action { padding-top: 3px; font-size: .84rem; }
+      .assess-action-more { display: none; }
+      .assess-details,
+      .assess-card:hover .assess-details,
+      .assess-card:focus-visible .assess-details { max-height: none; opacity: 1; margin-top: 12px; }
+      .assess-chips { gap: 6px; }
     }
 
     /* ── Oral reading fluency feature ── */
@@ -1011,6 +1044,7 @@
       .steps-grid { grid-template-columns: 1fr; gap: 16px; }
       .steps-grid::before { display: none; }
       .preview-grid { grid-template-columns: 1fr; max-width: 680px; margin-left: auto; margin-right: auto; }
+      .preview-card img { aspect-ratio: 1.81 / 1; }
       .preview-card:nth-child(2) { transform: none; }
       .report-gallery-grid { grid-template-columns: 1fr; max-width: 520px; margin: 36px auto 0; }
       .report-gallery { margin-top: 46px; }
@@ -1053,7 +1087,7 @@
       .footer-brand { grid-column: 1 / -1; }
       .footer-bottom { flex-direction: column; align-items: center; text-align: center; }
       .footer-brand .nav-logo { justify-content: center; }
-      .preview-section .section { padding: 44px 0 50px; }
+      .preview-section .section { padding: 44px 24px 50px; }
       .report-pair { min-height: 470px; }
       .footer { padding: 30px 0 16px; }
       .footer-inner { gap: 18px; padding-bottom: 20px; }
@@ -1081,9 +1115,11 @@
 
     @media (max-width: 480px) {
       .report-pair { min-height: 390px; }
-      .hero-title { font-size: clamp(1.95rem, 9.9vw, 2.45rem); }
+      .hero-title { font-size: clamp(1.75rem, 8.4vw, 2.1rem); }
+      .section-title { font-size: clamp(1.45rem, 6.6vw, 1.7rem); }
+      .preview-card { box-shadow: 0 4px 16px rgba(26,26,46,.10); }
       .orf-feature-section { padding-top: 26px; padding-bottom: 26px; }
-      .orf-feature-copy h2 { font-size: clamp(1.85rem, 8vw, 2.1rem); }
+      .orf-feature-copy h2 { font-size: clamp(1.5rem, 6.6vw, 1.75rem); }
       .orf-feature-point { grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 9px 11px; }
       .orf-feature-point-icon { width: 30px; height: 30px; }
       .orf-feature-visual { --orf-visual-inset: 4px; --orf-visual-inset-double: 8px; width: 100%; margin-top: 18px; padding: 4px; border-radius: 14px; }
@@ -1217,7 +1253,7 @@
           <a class="assess-card" id="letter-name-check" href="quick-letter-knowledge-check.html">
             <span class="assess-media"><img src="images/assessment-suite-previews/quick-letter-results.png" alt="Quick Letter Knowledge Check results showing accuracy, timing, and missed letters" loading="lazy"></span>
             <span class="assess-panel">
-              <span class="assess-panel-head"><span class="assess-name">Quick Letter Knowledge Check</span><span class="assess-action">Open check →</span></span>
+              <span class="assess-panel-head"><span class="assess-name">Quick Letter Knowledge Check</span><span class="assess-action">Open<span class="assess-action-more"> check</span> →</span></span>
               <span class="assess-details">
                 <span class="assess-desc">Check uppercase and lowercase letter-name knowledge. Receive organized results, missed-letter patterns, and possible instructional next steps.</span>
                 <span class="assess-chips"><span class="chip-lavender">Optional timer</span><span class="chip-lavender">Skill-based</span></span>
@@ -1230,7 +1266,7 @@
           <a class="assess-card" id="letter-sound-check" href="quick-letter-sound-check.html">
             <span class="assess-media"><img src="images/assessment-suite-previews/letter-sound-results.png" alt="Letter Sound Knowledge Check results showing consonant and vowel-sound scores" loading="lazy"></span>
             <span class="assess-panel">
-              <span class="assess-panel-head"><span class="assess-name">Letter Sound Knowledge Check</span><span class="assess-action">Open check →</span></span>
+              <span class="assess-panel-head"><span class="assess-name">Letter Sound Knowledge Check</span><span class="assess-action">Open<span class="assess-action-more"> check</span> →</span></span>
               <span class="assess-details">
                 <span class="assess-desc">Check consonant and short- and long-vowel sounds. Receive skill-level results and clear sound patterns to reinforce.</span>
                 <span class="assess-chips"><span class="chip-lavender">Optional timer</span><span class="chip-lavender">Skill-based</span></span>
@@ -1243,7 +1279,7 @@
           <a class="assess-card" id="phonics-check" href="phonics-knowledge-check.html">
             <span class="assess-media"><img src="images/assessment-suite-previews/phonics-current-results.png" alt="Phonics Knowledge Check results organized by assessed pattern" loading="lazy"></span>
             <span class="assess-panel">
-              <span class="assess-panel-head"><span class="assess-name">Phonics Knowledge Check</span><span class="assess-action">Open check →</span></span>
+              <span class="assess-panel-head"><span class="assess-name">Phonics Knowledge Check</span><span class="assess-action">Open<span class="assess-action-more"> check</span> →</span></span>
               <span class="assess-details">
                 <span class="assess-desc">Check real and nonsense-word reading by phonics pattern. Receive accuracy by section, miscues, and possible instructional focus areas.</span>
                 <span class="assess-chips"><span class="chip-lavender">Custom sections</span><span class="chip-lavender">Pattern-based</span></span>
@@ -1257,7 +1293,7 @@
             <span class="assess-corner-tag">Assessment + Fluency Tool</span>
             <span class="assess-media"><img src="images/assessment-suite-previews/orf-results.png" alt="Oral Reading Fluency Calculator showing WCPM, accuracy, and benchmark results" loading="lazy"></span>
             <span class="assess-panel">
-              <span class="assess-panel-head"><span class="assess-name">Oral Reading Fluency Calculator</span><span class="assess-action">Open ORF calculator →</span></span>
+              <span class="assess-panel-head"><span class="assess-name">Oral Reading Fluency Calculator</span><span class="assess-action">Open<span class="assess-action-more"> ORF calculator</span> →</span></span>
               <span class="assess-details">
                 <span class="assess-desc">Time a teacher-selected passage, enter miscues, and calculate WCPM and accuracy with seasonal benchmark ranges.</span>
                 <span class="assess-chips"><span class="chip-lavender">Teacher-selected passage</span><span class="chip-lavender">WCPM + accuracy</span></span>
