@@ -489,6 +489,28 @@ textarea:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(46,196,182,.12
   100%{transform:translate(-50%,-50%) translateY(0)   scale(1)}
 }
 
+/* Phone scene: tracks layered above the scenery, lane tags below the lane so cars never
+   cover them, evenly spaced lane markings, slightly smaller clouds. */
+.phone-scene #trackArea{position:absolute;inset:0;z-index:5}
+.phone-scene .track-label{top:auto;bottom:-9px;left:14px;transform:none;font-size:10px;padding:2px 9px;border-radius:7px}
+.phone-scene .race-track::before{
+  left:10%;right:50px;top:7px;bottom:7px;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(12.5% - 2px),rgba(180,160,220,.45) calc(12.5% - 2px) 12.5%);
+}
+/* 320px-class phones only: lift the car 4px and drop the lane tag 3px so the wheels never touch it */
+.narrow-scene .track-label{bottom:-12px}
+.narrow-scene .runner{margin-top:-4px}
+.phone-scene .finish-line{right:16px;width:18px;top:4px;bottom:4px;background-size:9px 9px}
+.phone-scene .cloud{transform:scale(.8);transform-origin:0 0}
+.phone-scene .ready-prompt{bottom:10px;padding:7px 14px;font-size:12px}
+/* Tablet portrait: phone composition, but keep the full-size labels, clouds and prompt */
+.tablet-scene .track-label{bottom:-11px;left:18px;font-size:12px;padding:4px 12px;border-radius:9px}
+.tablet-scene .cloud{transform:none}
+.tablet-scene .ready-prompt{bottom:16px;padding:10px 20px;font-size:14px}
+/* Larger iPads in portrait use the side-panel layout: fit the game below the 62px header */
+@media (orientation:portrait) and (min-width:821px) and (max-width:1024px){
+  #game{height:calc(100vh - 62px);height:calc(100svh - 62px)}
+}
 /* Signs — aligned symmetrically */
 .race-sign{
   position:absolute;
@@ -633,12 +655,17 @@ textarea:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(46,196,182,.12
 /* ─── RESPONSIVE ─────────────────────────────────────────────────────────── */
 @media(max-width:820px){
   .game-layout{flex-direction:column}
-  .race-wrap{flex:1}
+  /* The stage fills the space left above the controls (never 0px tall), with a minimum
+     so START, FINISH and both tracks always fit. */
+  .race-wrap{flex:1 1 auto;min-height:300px}
+  .race-stage{position:absolute;inset:0;width:auto;height:auto}
+  .ready-prompt{bottom:12px}
+  .word-panel{padding:12px}
   .sidebar{
     width:100%;flex:0 0 auto;border-left:none;border-top:1px solid var(--border);
     display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px;
   }
-  #game{height:auto;min-height:100vh}
+  #game{height:auto;min-height:calc(100vh - 62px);min-height:calc(100svh - 62px)}
   .big-word{font-size:clamp(48px,16vw,72px)}
   .word-panel{padding:16px}
   .word-card{padding:22px 18px}
@@ -647,16 +674,75 @@ textarea:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(46,196,182,.12
   .tab-btn{font-size:11px;padding:7px 7px}
 }
 @media(max-width:520px){
+  .tab-bar{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .tab-btn{min-width:0;font-size:12.5px;padding:9px 6px}
   .sidebar{grid-template-columns:1fr 1fr}
   .player-grid{grid-template-columns:1fr}
   .card{padding:16px 18px}
-  .la-header{height:62px;padding:0 12px}
-  .la-logo-group{gap:10px;min-width:0}
+  /* Compact controls so Now Playing, Racers and the dice stay on screen (header: see next block) */
+  .sidebar{gap:6px;padding:8px}
+  .side-card{padding:9px 12px}
+  .side-label{margin-bottom:5px}
+  .player-row{padding:5px 8px}
+  .dice-card{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:14px;padding:8px 12px}
+  .dice-card .side-label{display:none}
+  .dice-btn{width:66px;height:66px;margin:2px 0 6px;flex-shrink:0}
+  .dice-svg{width:40px;height:40px}
+  .dice-text{margin-top:0;font-size:13px}
+}
+/* Mobile header (same pattern as Digital Reading Flashcards): keep the icon, drop the wordmark
+   and divider, shorten Restart Race to Restart, keep sound and Home visible. While racing there
+   are 4-5 controls, so the tool name is hidden then; the setup screen keeps the wrapping title. */
+@media(max-width:520px), (max-height:500px) and (orientation:landscape) and (max-width:640px){
+  .la-header{height:62px;padding:0 12px;gap:8px}
+  .la-logo-group{gap:10px;min-width:0;flex-shrink:1}
   .la-icon{width:36px;height:36px;border-radius:10px}
   .la-wordmark,.la-pipe{display:none}
-  .la-tool-name{font-size:.98rem;font-weight:700;letter-spacing:-.1px;white-space:nowrap}
-  .icon-btn{width:40px;height:40px;border-radius:var(--r-sm)}
+  .la-tool-name{font-size:.98rem;font-weight:700;letter-spacing:-.1px;white-space:normal;line-height:1.15;min-width:0}
+  .hdr-btns{flex-shrink:0;gap:4px}
+  .hdr-race-word{display:none}
+  .hdr-game-btn{padding:7px 9px;min-height:36px}
+  .icon-btn{width:38px;height:38px;border-radius:var(--r-sm)}
   .icon-btn svg{width:18px;height:18px}
+  body.game-mode .la-tool-name{display:none}
+}
+@media(max-width:360px){
+  .la-header{padding:0 8px;gap:6px}
+  .la-logo-group{gap:8px}
+  .la-tool-name{font-size:.9rem}
+  .hdr-btns{gap:3px}
+  .hdr-game-btn{padding:7px 7px;font-size:11.5px}
+  .icon-btn{width:36px;height:36px}
+}
+/* Short landscape screens (phones turned sideways): keep the side-by-side layout,
+   a slimmer header and compact side cards so the whole race and the dice fit. */
+@media(max-height:500px) and (orientation:landscape){
+  #game{height:calc(100vh - 52px);height:calc(100svh - 52px);min-height:0}
+  .game-layout{flex-direction:row}
+  .race-wrap{flex:1;min-height:0}
+  .race-stage{position:relative;width:100%;height:100%}
+  body.game-mode .la-header{height:52px}
+  .sidebar{width:190px;flex:0 0 190px;display:flex;flex-direction:column;border-left:1px solid var(--border);border-top:none;padding:8px 10px;gap:6px}
+  .side-card{padding:7px 10px}
+  .side-label{margin-bottom:3px}
+  .now-name{font-size:16px}
+  .player-row{padding:3px 6px}
+  .dice-card{grid-column:auto;display:block;padding:6px 10px}
+  .dice-card .side-label{display:block}
+  .dice-btn{width:62px;height:62px;margin:2px auto 6px}
+  .dice-svg{width:38px;height:38px}
+  .ready-prompt{bottom:8px}
+  .word-panel{padding:8px}
+  .word-card{padding:12px 20px 14px}
+  .word-label{margin-bottom:4px;font-size:12px}
+  .big-word{font-size:clamp(40px,12vh,64px);margin:2px 0 8px}
+  .word-prompt{font-size:18px}
+  .read-btn{margin-top:10px;padding:10px 20px;font-size:18px}
+  .win-header{padding:14px 20px 12px}
+  .win-icon{width:40px;height:40px;margin-bottom:4px}
+  .win-icon svg{width:40px;height:40px}
+  .win-name{font-size:24px;margin:2px 0}
+  .win-body{padding:12px 20px;gap:8px}
 }
 
 /* ─── SAVE / LOAD SYSTEM ──────────────────────────────────────────────────── */
@@ -732,7 +818,7 @@ body.shared-mode.shared-locked #newGameBtn{display:none!important;}
     <span class="la-tool-name">Read &amp; Race</span>
   </a>
   <div class="hdr-btns">
-    <button class="hdr-game-btn game-only" id="restartBtn" type="button">Restart Race</button>
+    <button class="hdr-game-btn game-only" id="restartBtn" type="button" aria-label="Restart Race">Restart<span class="hdr-race-word">&nbsp;Race</span></button>
     <button class="hdr-game-btn game-only" id="newGameBtn" type="button">← Edit Words</button>
     <button class="icon-btn" id="setupSoundBtn" aria-label="Toggle sound" title="Toggle sound" type="button">
       <svg id="setupSndOn" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
@@ -1357,11 +1443,48 @@ function buildScenery(){
   const g=document.createElement('div');g.className='ground-strip';s.appendChild(g);
 }
 
+/* Phone-sized scenes (narrow portrait stage or short landscape stage) get their own
+   composition: smaller cars (same artwork), lane tags below the lane, even markings. */
+function isTabletPortrait(){
+  return window.matchMedia('(orientation: portrait) and (min-width: 521px) and (max-width: 1024px)').matches;
+}
+function raceMode(){
+  const st=$('raceStage'),w=st?st.clientWidth:0,h=st?st.clientHeight:0;
+  return (w&&w<=520)||(h&&h<=400&&w<=900)||isTabletPortrait()?'phone':'desk';
+}
+/* Phone lane size. Taller portrait screens get taller lanes, more space between them and a
+   car scaled by the same ratio. Short stages and all landscape layouts keep the base size. */
+function phoneLane(stageH){
+  const st=$('raceStage'),w=st.clientWidth;
+  const portrait=window.matchMedia('(orientation: portrait)').matches&&w<=520;
+  if(isTabletPortrait()){ // roomier lanes and spacing, same car-to-lane ratio as phones
+    const tH=Math.round(Math.max(80,Math.min(100,stageH*0.127))+Math.max(0,Math.min(16,(stageH-900)*0.06))); // large iPads
+    const gap=Math.round(Math.max(60,Math.min(170,stageH*0.15)));
+    return {tH,gap,portrait:true,tall:true,carScale:0.72*tH/64};
+  }
+  const tall=portrait&&stageH>=420;
+  const tH=tall?Math.round(Math.min(76,64+(stageH-420)*0.08)):(stageH<340?58:64);
+  const gap=tall?Math.round(Math.max(40,Math.min(88,stageH*0.14)))
+                :Math.max(20,Math.min(40,Math.round(stageH*0.07)));
+  return {tH,gap,portrait,tall,carScale:tall?0.72*tH/64:0.72};
+}
 function getTrackLayout(playerIdx,totalPlayers,stageH){
+  if(raceMode()==='phone'){
+    const {tH,gap,portrait:isPortrait,tall}=phoneLane(stageH);
+    const totalH=totalPlayers*tH+(totalPlayers-1)*gap, signH=56;
+    const stW=$('raceStage').clientWidth, portrait=stW<=520;
+    let top=Math.round(stageH*(tall||!portrait?0.52:0.50)-(signH+totalH)/2)+signH;
+    top=Math.min(top,stageH-(isPortrait?74:54)-totalH);   // keep the lane tags and the turn prompt apart
+    if(stW<=340) top-=3;                  // 320px phones: tags sit 3px lower, so lift the lanes to keep the prompt gap
+    top=Math.max(top,signH+6);            // keep the START / FINISH signs on screen
+    return {top: top+playerIdx*(tH+gap), trackH: tH};
+  }
+
   // Tracks occupy the middle band: 26%–76% of stage height
   // Word panel slides up ~120px from bottom, so tracks stay clear
-  const BAND_TOP = stageH * 0.22;
-  const BAND_BOT = stageH * 0.72; // leave bottom 28% for word panel + ground
+  let BAND_TOP = stageH * 0.22;
+  let BAND_BOT = stageH * 0.72; // leave bottom 28% for word panel + ground
+  if(stageH < 300){ BAND_TOP = 60; BAND_BOT = stageH - 36; } // very short stage: keep START/FINISH and both tracks on screen
   const tH = totalPlayers<=2 ? 78 : 70;
   const gap = totalPlayers<=2 ? 20 : 14;
   const totalH = totalPlayers*tH+(totalPlayers-1)*gap;
@@ -1374,6 +1497,13 @@ function renderTracks(){
   const area=$('trackArea');area.innerHTML='';
   const stage=$('raceStage');
   const sh=stage.clientHeight||620;
+  // Side margins: narrower on phones so the track keeps its proportions and the car fits
+  const phone=raceMode()==='phone';
+  stage.classList.toggle('phone-scene',phone);
+  stage.classList.toggle('tablet-scene',isTabletPortrait());
+  stage.classList.toggle('narrow-scene',phone&&stage.clientWidth<=340);
+  const padL=phone?(stage.clientWidth<=520?12:24):44;
+  const padR=phone?(stage.clientWidth<=520?12:24):60;
 
   // Signs — positioned to align with track area start and end
   const {top:firstTop} = getTrackLayout(0,players.length,sh);
@@ -1382,7 +1512,7 @@ function renderTracks(){
   // START sign — aligned with left edge of track
   const ss=document.createElement('div');
   ss.className='race-sign';
-  ss.style.cssText=`left:44px;top:${signY}px;`;
+  ss.style.cssText=`left:${padL}px;top:${signY}px;`;
   ss.textContent='START';
   area.appendChild(ss);
 
@@ -1390,7 +1520,7 @@ function renderTracks(){
   const fs=document.createElement('div');
   fs.className='race-sign';
   // We'll position it absolutely right-aligned matching track right edge (62px from right + 26px finish line width)
-  fs.style.cssText=`right:60px;top:${signY}px;`;
+  fs.style.cssText=`right:${padR}px;top:${signY}px;`;
   fs.textContent='FINISH';
   area.appendChild(fs);
 
@@ -1398,7 +1528,7 @@ function renderTracks(){
     const {top,trackH} = getTrackLayout(i,players.length,sh);
     const track=document.createElement('div');
     track.className='race-track';
-    track.style.cssText=`position:absolute;left:44px;right:60px;top:${top}px;height:${trackH}px;border-radius:${trackH/2}px;`;
+    track.style.cssText=`position:absolute;left:${padL}px;right:${padR}px;top:${top}px;height:${trackH}px;border-radius:${trackH/2}px;`;
     // Player label
     track.insertAdjacentHTML('beforeend',`<div class="track-label" style="background:${p.color}">${escHtml(p.name)}</div>`);
     // Finish line
@@ -1416,6 +1546,11 @@ function renderTracks(){
     runner.style.left=trackPct(p.pos)+'%';
     runner.style.top='50%';
     runner.innerHTML=carSvg(p,i);
+    if(phone){ // smaller car, identical artwork and aspect ratio
+      const k=phoneLane(sh).carScale;
+      runner.style.width=(108*k)+'px';runner.style.height=(60*k)+'px';
+      const sv=runner.querySelector('svg');sv.style.width='100%';sv.style.height='100%';
+    }
     track.appendChild(runner);
     area.appendChild(track);
   });
@@ -1424,7 +1559,17 @@ function renderTracks(){
 // Map position (0–FINISH) to CSS left% within the track element
 // Track content: label takes ~120px on left, finish line ~60px on right
 // We animate across the inner space: 18% → 90% within the element
-function trackPct(pos){ return 18 + (Math.min(pos,FINISH)/FINISH)*72; }
+function trackPct(pos){
+  // Desktop/tablet: 18% -> 90% (unchanged). On narrow tracks the 108px car would poke out of
+  // the track at the start or the finish, so keep its centre half a car-width (+margin) inside.
+  const stage=$('raceStage'),sw=stage?stage.clientWidth:0;
+  const phone=raceMode()==='phone';
+  const m=phone?(sw<=520?24:48):104, half=phone?54*phoneLane($('raceStage').clientHeight).carScale+4:58;   // track margins, half car width + margin
+  const tw=sw?sw-m:0;
+  let from=18,to=90;
+  if(tw>0){from=Math.max(from,half*100/tw);to=Math.min(to,100-half*100/tw);}
+  return from+(Math.min(pos,FINISH)/FINISH)*(to-from);
+}
 
 function moveRunner(i){
   const r=$('runner'+i);if(!r)return;
