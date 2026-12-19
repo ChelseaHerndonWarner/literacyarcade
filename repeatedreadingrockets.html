@@ -2079,6 +2079,28 @@ body {
   text-align: center;
   line-height: 1.4;
 }
+
+/* Phase 6 mobile header (phones only; desktop unchanged). Same pattern as the other approved game
+   headers: keep the logo, drop the brand name and divider, let the page title shrink and wrap, and
+   never let the buttons shrink or push the page wider than the screen. */
+@media (max-width:540px){
+  .la-header{ padding: 0 12px; }
+  .la-brand{ flex-shrink: 0; gap: 8px; }
+  .la-brand-name, .la-divider{ display: none; }
+  .la-page-title{ margin-left: 10px; font-size: 15px; line-height: 1.15; min-width: 0; }
+  .la-header-right{ flex-shrink: 0; gap: 6px; }
+  .pill-goal, .btn-pill{ padding: 0 10px; font-size: 12px; }
+  /* During a mission the goal pill and Setup button need the room, so the title steps aside
+     (the page is already identified by the rocket scene and the browser tab). */
+  .la-header:has(#setupBtn[style*="inline-flex"]) .la-page-title{ display: none; }
+}
+@media (max-width:360px){
+  .la-header{ padding: 0 8px; }
+  .la-logo-img{ width: 34px; height: 34px; }
+  .la-header-right{ gap: 5px; }
+  .btn-icon{ width: 36px; }
+  .pill-goal, .btn-pill{ padding: 0 8px; }
+}
 </style>
 <link rel="stylesheet" href="./firebase-tool-gate.css">
 <script type="module" src="./firebase-tool-gate.js"></script>

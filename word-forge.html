@@ -3100,6 +3100,22 @@ html, body{
     max-height: 78px;
   }
 }
+
+/* Phase 6 mobile fixes (phones only; desktop unchanged).
+   1) Header: same pattern as the other approved game headers. Drop the wordmark and divider, let the
+      title shrink, and keep the three buttons on screen (they overflowed 22px at 390 and 92px at 320).
+   2) Lobby: scroll instead of clipping when the screen is short (phone landscape or narrow phones),
+      so "Enter the Forge" can always be reached. */
+@media (max-width:540px){
+  .la-header{ padding: 0 12px; gap: 8px; }
+  .la-logo-group{ flex-shrink: 1; min-width: 0; gap: 10px; }
+  .la-wordmark, .la-pipe{ display: none; }
+  .la-tool-name{ font-size: 15px; line-height: 1.15; white-space: normal; min-width: 0; }
+  .hdr-btns{ flex-shrink: 0; }
+}
+@media (max-width:760px), (max-height:520px){
+  #sL{ overflow-y: auto; -webkit-overflow-scrolling: touch; }
+}
 </style>
 </head>
 <body>
