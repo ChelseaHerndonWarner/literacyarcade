@@ -1243,15 +1243,19 @@ body {
   .lesson-shell { grid-template-columns:minmax(0,1fr); }
   .side-panel, .lesson-panel { min-width:0; }
 }
-/* Phase 9: one left-to-right row of sound boxes on phones and tablets (<=980px).
+/* Phase 9: one left-to-right row of sound boxes on phones and tablets (<=1099px).
    Root cause fixed: the box group used to center its boxes, so extra boxes spilled off the LEFT edge where they
    could not be scrolled to. Now the group grows to fit its boxes (min-width:100% keeps short words centered) and
    the row scrolls sideways INSIDE the activity area, starting at the first box.
    1) Fallback (older Safari without container query units): fixed comfortable box sizes, swipe when needed.
    2) Where supported: boxes resize to fit, never below 58px; letter tiles scale with the box. */
-@media (max-width: 980px) {
+/* All widths: the box group grows to its boxes and centers them itself, so a long word (or a multisyllabic one with
+   dividers) can never push its first boxes off the left edge. Looks identical when the boxes fit. */
+.boxes-row { justify-content:flex-start !important; }
+.sound-box-area { width:max-content !important; min-width:100% !important; flex-shrink:0 !important; }
+/* iPads in landscape and small laptops (<=1099px; the desktop box sizes fit from 1100px) use the resizing row below. */
+@media (max-width: 1099px) {
   .boxes-row {
-    justify-content:flex-start !important;
     padding-bottom:10px !important;
     background:
       linear-gradient(90deg,#FFFDF8 30%,rgba(255,253,248,0)) left center/36px 100% no-repeat local,
@@ -1259,13 +1263,13 @@ body {
       radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.22),rgba(0,0,0,0)) left center/10px 100% no-repeat scroll,
       radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.22),rgba(0,0,0,0)) right center/10px 100% no-repeat scroll !important;
   }
-  .sound-box-area { width:max-content !important; min-width:100% !important; flex-shrink:0 !important; gap:10px !important; }
+  .sound-box-area { gap:10px !important; }
   .sound-box { flex:0 0 auto !important; width:92px !important; min-width:92px !important; min-height:104px !important; }
   .sound-box.tile-count-2 { width:100px !important; min-width:100px !important; }
   .sound-box.tile-count-3 { width:116px !important; min-width:116px !important; }
   .sound-box.multi-tile:not(.tile-count-2):not(.tile-count-3) { width:132px !important; min-width:132px !important; }
 }
-@media (min-width: 701px) and (max-width: 980px) {
+@media (min-width: 701px) and (max-width: 1099px) {
   .sound-box { width:112px !important; min-width:112px !important; min-height:112px !important; }
   .sound-box.tile-count-2 { width:116px !important; min-width:116px !important; }
 }
@@ -1278,12 +1282,12 @@ body {
    in boxes to the box itself, so the small 58px boxes can still be tapped anywhere. With nothing selected, tapping a
    placed letter still returns it to the bank, exactly as before. */
 @supports selector(:has(*)) {
-  @media (max-width: 980px) {
+  @media (max-width: 1099px) {
     body:has(.tile.selected) .sound-box > .tile.in-box { pointer-events:none; }
   }
 }
 @supports (width:1cqw) {
-  @media (max-width: 980px) {
+  @media (max-width: 1099px) {
     .boxes-row { container-type:inline-size; }
     /* --n (box count) and --m (1 for a multisyllabic word, which adds syllable dividers) are set by renderBoxes() */
     .sound-box-area {
@@ -1302,7 +1306,7 @@ body {
       font-size:clamp(16px,calc(var(--bw) * .34),28px) !important; padding:0 !important;
     }
   }
-  @media (min-width: 701px) and (max-width: 980px) {
+  @media (min-width: 701px) and (max-width: 1099px) {
     .sound-box-area { --g:12px; --bmax:140px; }
   }
 }
