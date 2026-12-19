@@ -1243,10 +1243,68 @@ body {
   .lesson-shell { grid-template-columns:minmax(0,1fr); }
   .side-panel, .lesson-panel { min-width:0; }
 }
+/* Phase 9: one left-to-right row of sound boxes on phones and tablets (<=980px).
+   Root cause fixed: the box group used to center its boxes, so extra boxes spilled off the LEFT edge where they
+   could not be scrolled to. Now the group grows to fit its boxes (min-width:100% keeps short words centered) and
+   the row scrolls sideways INSIDE the activity area, starting at the first box.
+   1) Fallback (older Safari without container query units): fixed comfortable box sizes, swipe when needed.
+   2) Where supported: boxes resize to fit, never below 58px; letter tiles scale with the box. */
+@media (max-width: 980px) {
+  .boxes-row {
+    justify-content:flex-start !important;
+    padding-bottom:10px !important;
+    background:
+      linear-gradient(90deg,#FFFDF8 30%,rgba(255,253,248,0)) left center/36px 100% no-repeat local,
+      linear-gradient(270deg,#FFFDF8 30%,rgba(255,253,248,0)) right center/36px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.22),rgba(0,0,0,0)) left center/10px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.22),rgba(0,0,0,0)) right center/10px 100% no-repeat scroll !important;
+  }
+  .sound-box-area { width:max-content !important; min-width:100% !important; flex-shrink:0 !important; gap:10px !important; }
+  .sound-box { flex:0 0 auto !important; width:92px !important; min-width:92px !important; min-height:104px !important; }
+  .sound-box.tile-count-2 { width:100px !important; min-width:100px !important; }
+  .sound-box.tile-count-3 { width:116px !important; min-width:116px !important; }
+  .sound-box.multi-tile:not(.tile-count-2):not(.tile-count-3) { width:132px !important; min-width:132px !important; }
+}
+@media (min-width: 701px) and (max-width: 980px) {
+  .sound-box { width:112px !important; min-width:112px !important; min-height:112px !important; }
+  .sound-box.tile-count-2 { width:116px !important; min-width:116px !important; }
+}
 @media (max-width: 360px) {
-  /* the three default sound boxes must fit the narrower 320px board without a hidden scroll */
-  .boxes-row { gap:6px; }
-  .sound-box { min-width:0; }
+  .sound-box-area { gap:8px !important; }
+  .sound-box { width:80px !important; min-width:80px !important; min-height:96px !important; }
+  .sound-box.tile-count-2 { width:92px !important; min-width:92px !important; }
+}
+/* Adding a second letter to a box (sh, ch, igh...): while a letter tile is selected, taps pass through the letters already
+   in boxes to the box itself, so the small 58px boxes can still be tapped anywhere. With nothing selected, tapping a
+   placed letter still returns it to the bank, exactly as before. */
+@supports selector(:has(*)) {
+  @media (max-width: 980px) {
+    body:has(.tile.selected) .sound-box > .tile.in-box { pointer-events:none; }
+  }
+}
+@supports (width:1cqw) {
+  @media (max-width: 980px) {
+    .boxes-row { container-type:inline-size; }
+    /* --n (box count) and --m (1 for a multisyllabic word, which adds syllable dividers) are set by renderBoxes() */
+    .sound-box-area {
+      --n:3; --m:0; --g:8px; --bmin:58px; --bmax:118px;
+      gap:var(--g) !important;
+      --fixed:calc((var(--n) - 1) * (var(--g) + var(--m) * (var(--g) + 10px)));
+      --bw:clamp(var(--bmin), calc((100cqw - 8px - var(--fixed)) / var(--n)), var(--bmax));
+    }
+    .sound-box { flex:0 0 var(--bw) !important; width:var(--bw) !important; min-width:var(--bw) !important; min-height:calc(var(--bw) * 1.1) !important; }
+    .sound-box.tile-count-2 { width:max(var(--bw),76px) !important; min-width:max(var(--bw),76px) !important; flex-basis:max(var(--bw),76px) !important; }
+    .sound-box.tile-count-3 { width:max(var(--bw),100px) !important; min-width:max(var(--bw),100px) !important; flex-basis:max(var(--bw),100px) !important; }
+    .sound-box.multi-tile:not(.tile-count-2):not(.tile-count-3) { width:max(var(--bw),120px) !important; min-width:max(var(--bw),120px) !important; flex-basis:max(var(--bw),120px) !important; }
+    .sound-box:not(.multi-tile) > .tile.in-box {
+      min-width:0 !important; max-width:none !important;
+      width:min(calc(var(--bw) - 20px),52px) !important; height:min(calc(var(--bw) - 20px),52px) !important;
+      font-size:clamp(16px,calc(var(--bw) * .34),28px) !important; padding:0 !important;
+    }
+  }
+  @media (min-width: 701px) and (max-width: 980px) {
+    .sound-box-area { --g:12px; --bmax:140px; }
+  }
 }
 </style>
 </head>
@@ -1743,6 +1801,11 @@ function renderBoxes(word) {
   const area = $("soundBoxArea");
   area.innerHTML = "";
   const isMulti = isMultisyllabicWord(word);
+  // Phone/tablet layout sizes the boxes from the box count; a new word always starts scrolled to the first box.
+  area.style.setProperty("--n", Math.max(1, word.boxes.length));
+  area.style.setProperty("--m", isMulti ? 1 : 0);
+  const boxesRowEl = $("boxesRow");
+  if (boxesRowEl) boxesRowEl.scrollLeft = 0;
   const isNarrow = window.matchMedia("(max-width: 700px)").matches;
   const layout = isNarrow ? null : soundBoxLayoutFor(word.boxes.length);
 
