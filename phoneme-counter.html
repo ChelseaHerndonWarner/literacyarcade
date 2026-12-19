@@ -2878,6 +2878,10 @@ main {
     font-size: 30px;
   }
 }
+/* Phase 7: 16px form fields on phones so iOS Safari does not zoom the page on focus */
+@media (max-width:430px), (hover:none) and (pointer:coarse) and (max-height:430px){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=color]):not([type=file]), select, textarea, #phonicsCategorySelect, #phonicsPatternSelect, #countFilter, #patternFilter, .category-select, .pattern-select{ font-size:16px !important; }
+}
 </style>
 <link rel="stylesheet" href="./firebase-tool-gate.css">
 <script type="module" src="./firebase-tool-gate.js"></script>

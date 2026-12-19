@@ -754,6 +754,16 @@ body.shared-locked .teacher-only{display:none!important}
   .icon-btn{width:36px;height:36px}
   .hdr-game-btn{padding:7px 6px}
 }
+/* Phase 7: 16px form fields on phones so iOS Safari does not zoom the page on focus */
+@media (max-width:430px), (hover:none) and (pointer:coarse) and (max-height:430px){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=color]):not([type=file]), select, textarea{ font-size:16px !important; }
+}
+
+/* Phase 7: word-list tabs wrap to a 2x2 grid on phones so labels no longer collide */
+@media (max-width:520px){
+  .tab-bar{ display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+  .tab-btn{ min-width:0; min-height:44px; white-space:normal; text-align:center; line-height:1.15; font-size:12.5px; padding:6px; }
+}
 </style>
 </head>
 <body>
