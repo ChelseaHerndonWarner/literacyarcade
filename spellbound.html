@@ -786,6 +786,14 @@ button{font-family:inherit;cursor:pointer}
   cursor:pointer;
 }
 
+
+/* Phase 8: 320px header fit (phones only) */
+@media(max-width:380px){
+  .la-header{padding:0 10px;gap:8px}
+  .la-wordmark,.la-pipe{display:none}
+  .la-left{flex-shrink:1;min-width:0}
+  .la-right{flex-shrink:0}
+}
 </style>
 </head>
 <body>

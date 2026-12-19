@@ -1237,6 +1237,17 @@ body {
   }
 }
 
+
+/* Phase 8: let the stacked lesson columns shrink to the phone width instead of the board's minimum width */
+@media (max-width: 980px) {
+  .lesson-shell { grid-template-columns:minmax(0,1fr); }
+  .side-panel, .lesson-panel { min-width:0; }
+}
+@media (max-width: 360px) {
+  /* the three default sound boxes must fit the narrower 320px board without a hidden scroll */
+  .boxes-row { gap:6px; }
+  .sound-box { min-width:0; }
+}
 </style>
 </head>
 <body>
