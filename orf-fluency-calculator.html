@@ -750,6 +750,9 @@
 @media (max-width:430px), (hover:none) and (pointer:coarse) and (max-height:430px){
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=color]):not([type=file]), select, textarea{ font-size:16px !important; }
 }
+
+    /* Phase 8: 320px header fit (phones only) */
+    @media(max-width:520px){.la-header{padding:0 12px;gap:8px}.la-wordmark,.la-pipe{display:none}.la-logo-group{flex-shrink:1;min-width:0}.la-tool-name{font-size:15px;line-height:1.15;white-space:normal;min-width:0}.hdr-btns{flex-shrink:0}}
 </style>
   <link rel="stylesheet" href="./firebase-tool-gate.css">
   <script type="module" src="./firebase-tool-gate.js"></script>
