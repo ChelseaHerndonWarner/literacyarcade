@@ -24,7 +24,9 @@ for entry in git('ls-tree', '-r', '-z', args.commit).decode().split('\0'):
 
 public = lines('hosting/public-files.txt')
 private = lines('hosting/private-paths.txt')
-is_private = lambda p: any(p.startswith(x) if x.endswith('/') else p == x for x in private)
+# Hidden files and folders are never published (GitHub Pages does not serve them either).
+is_private = lambda p: any(s.startswith('.') for s in p.split('/')) or any(
+    p.startswith(x) if x.endswith('/') else p == x for x in private)
 
 errors = []
 errors += [f'listed but not in the commit: {p}' for p in public if p not in tracked]
