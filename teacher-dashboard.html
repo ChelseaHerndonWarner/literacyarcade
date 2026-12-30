@@ -457,7 +457,7 @@ main{max-width:1100px;margin:0 auto;padding:28px 18px 60px}
 }
 .collection-primary-btn{background:var(--teal-dark);color:#fff}.collection-primary-btn:hover{background:var(--teal);transform:translateY(-1px)}
 .collection-secondary-btn{background:#fff;color:var(--teal-dark);border:1.5px solid var(--teal)}.collection-secondary-btn:hover{background:var(--teal-light);transform:translateY(-1px)}
-.collection-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-top:14px}
+.collection-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:14px;margin-top:14px}
 .collection-card{
   background:#fff;border:1.5px solid var(--border);border-left:7px solid var(--collection-color,var(--teal));border-radius:var(--r);padding:16px;box-shadow:var(--shadow-sm);
   transition:box-shadow .15s,border-color .15s,transform .15s;display:flex;flex-direction:column;gap:10px;
@@ -489,7 +489,7 @@ main{max-width:1100px;margin:0 auto;padding:28px 18px 60px}
 .section-count{display:inline-flex;background:var(--teal-light);color:var(--teal-dark);border-radius:999px;padding:2px 9px;font-size:11.5px;font-family:var(--font-head);font-weight:900}.section-actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center}.section-more-wrap{position:relative}
 .section-mini-btn{border:1.5px solid var(--border);background:#fff;color:var(--navy-soft);border-radius:8px;height:32px;padding:0 11px;font-family:var(--font-head);font-weight:900;font-size:12px;cursor:pointer}.section-mini-btn:hover{border-color:var(--teal);color:var(--teal-dark)}
 .section-toggle-btn{border-color:rgba(8,122,112,.22);color:var(--teal-dark);background:#F7FFFE}
-.section-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(305px,1fr));gap:12px;min-height:34px}
+.section-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(305px,100%),1fr));gap:12px;min-height:34px}
 .collection-activity-card{background:#fff;border:1.5px solid var(--border);border-radius:13px;padding:12px;cursor:grab;box-shadow:var(--shadow-sm);position:relative}
 .collection-activity-card:active{cursor:grabbing}.collection-activity-card.dragging{opacity:.45}.drag-grip{width:18px;height:36px;display:flex;align-items:center;justify-content:center;color:#9AA4B8;font-size:18px;line-height:1;flex-shrink:0;cursor:grab}.collection-activity-title{font-family:var(--font-head);font-weight:900;font-size:16px;line-height:1.2;color:var(--navy);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow:hidden;text-overflow:ellipsis}.collection-activity-meta{font-size:12px;color:var(--navy-soft);margin-top:3px;font-weight:600}.collection-card-buttons{display:grid;grid-template-columns:1.1fr 1fr 34px;gap:6px;margin-top:10px;align-items:center}.collection-card-buttons.no-share{grid-template-columns:1fr 34px}.collection-card-buttons button{height:32px;border-radius:8px;font-family:var(--font-head);font-weight:900;font-size:12px;cursor:pointer;border:1.5px solid var(--border);background:#fff;color:var(--navy);transition:background .13s,border-color .13s,color .13s,transform .13s}.collection-card-buttons button:hover{border-color:var(--teal);color:var(--teal-dark)}.collection-card-buttons .open-collection-activity{background:var(--teal-dark);border-color:var(--teal-dark);color:#fff}.collection-card-buttons .open-collection-activity:hover{background:var(--teal);border-color:var(--teal);color:#fff;transform:translateY(-1px)}.collection-card-buttons .share-collection-activity{background:#fff;border-color:var(--teal);color:var(--teal-dark)}.collection-card-buttons .share-collection-activity:hover{background:var(--teal-light);color:var(--teal-dark);transform:translateY(-1px)}.collection-card-buttons .collection-activity-more-wrap{position:relative}.collection-card-buttons .collection-activity-more-btn{width:34px;padding:0;background:#fff;border-color:var(--border);color:var(--navy-soft);font-size:17px;line-height:1}.collection-card-buttons .collection-activity-more-btn:hover,.collection-card-buttons .collection-activity-more-btn.open{background:#F2FFFD;border-color:rgba(8,122,112,.34);color:var(--teal-dark)}
 .collection-btn{width:100%;background:#fff;color:var(--violet);border:1.5px solid var(--lavender);border-radius:10px;height:34px;font-family:var(--font-head);font-weight:900;font-size:12px;cursor:pointer;margin-top:8px;transition:all .13s}.collection-btn:hover{background:var(--lavender);transform:translateY(-1px)}
@@ -777,6 +777,26 @@ main{max-width:1280px;padding:28px 18px 56px;}
 @media (max-width:430px), (hover:none) and (pointer:coarse) and (max-height:430px){
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=color]):not([type=file]), select, textarea{ font-size:16px !important; }
 }
+/* Menu-based move actions */
+.card-menu button:disabled{opacity:.4;cursor:default;background:none;color:var(--navy)}
+.move-modal{outline:none}
+.move-list{border:0;display:flex;flex-direction:column;gap:8px;max-height:min(46vh,340px);overflow:auto;padding:3px;min-width:0}
+.move-legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.move-option{display:flex;flex:0 0 auto;align-items:center;gap:10px;min-height:46px;padding:8px 12px;border:1.5px solid var(--border);border-radius:12px;background:#FBFCFE;cursor:pointer;font:700 14px var(--font-body);color:var(--navy)}
+.move-option:has(input:checked){border-color:var(--teal);background:#F2FFFD;box-shadow:0 0 0 3px rgba(46,196,182,.12)}
+.move-option:focus-within{outline:2px solid var(--teal-dark);outline-offset:1px}
+.move-option.is-unavailable{cursor:default;color:var(--navy-soft);background:#F4F5F8}
+.move-option input{width:18px;height:18px;accent-color:var(--teal-dark);flex:0 0 auto}
+.move-dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto}
+.move-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.move-note{font:800 11.5px var(--font-head);color:var(--navy-soft);white-space:nowrap}
+.move-modal .dashboard-modal-primary:disabled{opacity:.45;cursor:default;transform:none;filter:none}
+.move-status{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);background:var(--navy);color:#fff;border-radius:12px;padding:11px 16px;font:800 13px var(--font-head);box-shadow:0 10px 30px rgba(27,42,74,.25);z-index:150}
+.move-status:empty{padding:0;box-shadow:none;background:none}
+@media (pointer:coarse){
+  .card-menu button{min-height:44px}
+  .move-modal .dashboard-modal-primary,.move-modal .dashboard-modal-secondary{height:44px}
+}
 </style>
 <link rel="stylesheet" href="site-announcement.css">
 </head>
@@ -954,6 +974,8 @@ main{max-width:1280px;padding:28px 18px 56px;}
     </div>
   </div>
 </div>
+
+<div class="move-status" id="moveStatus" role="status" aria-live="polite"></div>
 
 <script type="module">
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -2344,7 +2366,7 @@ function renderCollectionDetail(col) {
         </div>
       </div>
     </section>
-    ${sectionCount >= 2 ? '<p class="collection-drag-hint">Tip: Drag activity cards between sections.</p>' : ''}
+    ${sectionCount >= 2 ? '<p class="collection-drag-hint">Tip: Drag cards between sections, or choose “Move to section…” in a card’s ••• menu. Drag sections to reorder them, or use “Move up” and “Move down” in a section’s ••• menu.</p>' : ''}
     <div class="section-stack" id="sectionStack"></div>`;
   document.getElementById('backToCollections').addEventListener('click', () => { activeCollectionId = null; renderAll(); });
   document.getElementById('addSectionBtn').addEventListener('click', () => createSection(col.id));
@@ -2372,6 +2394,7 @@ function buildSection(col, section) {
   const el = document.createElement('section');
   el.className = 'collection-section';
   el.dataset.sectionId = section.id;
+  const sectionIndex = col.sections.findIndex(s => s.id === section.id);
   el.style.setProperty('--section-color', section.color || col.color || fallbackCollectionColor(col.id));
   const existingActivityIds = new Set(allActivities.map(activity => activity.id));
   const ids = (section.activityIds || []).filter(id => existingActivityIds.has(id));
@@ -2392,6 +2415,8 @@ function buildSection(col, section) {
           <button class="section-mini-btn section-toggle-btn card-menu-btn section-more-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More section actions">•••</button>
           <span class="card-menu section-more-menu" role="menu">
             <button class="toggle-section" type="button" role="menuitem">${isCollapsed ? 'Show Section' : 'Collapse Section'}</button>
+            <button class="move-section-up" type="button" role="menuitem" ${sectionIndex === 0 ? 'disabled' : ''}>Move up</button>
+            <button class="move-section-down" type="button" role="menuitem" ${sectionIndex === col.sections.length - 1 ? 'disabled' : ''}>Move down</button>
             <button class="color-section" type="button" role="menuitem">Section Color</button>
             <button class="rename-section" type="button" role="menuitem">Rename Section</button>
             <button class="delete-section menu-delete" type="button" role="menuitem">Delete Section</button>
@@ -2448,12 +2473,14 @@ function buildSection(col, section) {
     sectionMenuBtn.setAttribute('aria-expanded', String(willOpen));
   });
   el.querySelector('.toggle-section').addEventListener('click', () => { closeAllCardMenus(); toggleSectionCollapsed(col.id, section.id); });
+  el.querySelector('.move-section-up').addEventListener('click', () => { closeAllCardMenus(); nudgeSection(col.id, section.id, -1); });
+  el.querySelector('.move-section-down').addEventListener('click', () => { closeAllCardMenus(); nudgeSection(col.id, section.id, 1); });
   el.querySelector('.color-section').addEventListener('click', () => { closeAllCardMenus(); changeSectionColor(col.id, section.id); });
   el.querySelector('.rename-section').addEventListener('click', () => { closeAllCardMenus(); renameSection(col.id, section.id); });
   el.querySelector('.delete-section').addEventListener('click', () => { closeAllCardMenus(); deleteSection(col.id, section.id); });
   const list = el.querySelector('.section-list');
   if (!ids.length) {
-    list.innerHTML = `<div class="collection-empty">No activities in this section yet. Add activities or drag them here.</div>`;
+    list.innerHTML = `<div class="collection-empty">No activities in this section yet. Add activities, drag them here, or use “Move to section…” on another card.</div>`;
   } else {
     ids.forEach(activityId => {
       const activity = allActivities.find(a => a.id === activityId);
@@ -2500,6 +2527,7 @@ function buildCollectionActivityCard(col, section, activity) {
       <div class="collection-activity-more-wrap">
         <button class="collection-activity-more-btn card-menu-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More activity actions">•••</button>
         <div class="card-menu collection-activity-more-menu" role="menu">
+          <button type="button" class="move-collection-activity" role="menuitem" ${col.sections.length < 2 ? 'disabled' : ''}>Move to section…</button>
           <button type="button" class="remove-collection-activity menu-delete" role="menuitem">Remove from Collection</button>
         </div>
       </div>
@@ -2526,6 +2554,10 @@ function buildCollectionActivityCard(col, section, activity) {
     menu.classList.toggle('open', willOpen);
     menuBtn.classList.toggle('open', willOpen);
     menuBtn.setAttribute('aria-expanded', String(willOpen));
+  });
+  card.querySelector('.move-collection-activity').addEventListener('click', () => {
+    closeAllCardMenus();
+    showMoveToSectionModal(col, section, activity);
   });
   card.querySelector('.remove-collection-activity').addEventListener('click', () => {
     closeAllCardMenus();
@@ -2871,18 +2903,6 @@ async function removeActivityFromSection(collectionId, sectionId, activityId) {
   renderAll();
 }
 
-async function moveActivityInCollection(collectionId, activityId, fromSectionId, toSectionId) {
-  const col = teachingCollections.find(c => c.id === collectionId);
-  if (!col) return;
-  col.sections.forEach(section => {
-    section.activityIds = (section.activityIds || []).filter(id => id !== activityId);
-  });
-  const target = col.sections.find(s => s.id === toSectionId) || col.sections[0];
-  target.activityIds = [...(target.activityIds || []), activityId];
-  await saveCollection(col);
-  renderAll();
-}
-
 async function moveSectionInCollection(collectionId, fromSectionId, toSectionId, placeAfter = false) {
   const col = teachingCollections.find(c => c.id === collectionId);
   if (!col || fromSectionId === toSectionId) return;
@@ -2895,9 +2915,169 @@ async function moveSectionInCollection(collectionId, fromSectionId, toSectionId,
   if (toIndex < 0) toIndex = sections.length;
   if (placeAfter) toIndex += 1;
   sections.splice(toIndex, 0, moving);
+  const previous = col.sections;
   col.sections = sections;
-  await saveCollection(col);
+  try {
+    await saveCollection(col);
+  } catch (err) {
+    console.error(err);
+    col.sections = previous;
+    renderAll();
+    await showMoveError();
+    return;
+  }
   renderAll();
+}
+
+/* ── Menu-based moves (non-drag alternative) ─────────────────────────────── */
+function announceMove(message) {
+  const note = document.getElementById('moveStatus');
+  note.textContent = message;
+  clearTimeout(announceMove.timer);
+  announceMove.timer = setTimeout(() => { note.textContent = ''; }, 4000);
+}
+
+function focusSectionControl(sectionId, activityId) {
+  const section = [...document.querySelectorAll('.collection-section')].find(el => el.dataset.sectionId === sectionId);
+  if (!section) return;
+  const card = [...section.querySelectorAll('.collection-activity-card')].find(el => el.dataset.activityId === activityId);
+  const visibleCard = section.classList.contains('is-collapsed') ? null : card;
+  (visibleCard?.querySelector('.collection-activity-more-btn') || section.querySelector('.section-more-btn'))?.focus();
+}
+
+function showMoveError() {
+  return showInfoModal({
+    title: 'Move Not Saved',
+    message: 'We could not save that move, so nothing was changed. Please check your connection and try again.'
+  });
+}
+
+// Moves one membership: the copy in fromSectionId. Copies in other sections stay where they are.
+// Used by drag-and-drop and by "Move to section…". Dropping a card on its own section moves it to
+// the end of that section. Returns true only when a change was saved.
+async function moveActivityInCollection(collectionId, activityId, fromSectionId, toSectionId) {
+  const col = teachingCollections.find(c => c.id === collectionId);
+  const from = col?.sections.find(s => s.id === fromSectionId);
+  const to = col?.sections.find(s => s.id === toSectionId);
+  if (!from || !to) return false;
+  const fromIds = from.activityIds || [];
+  const toIds = to.activityIds || [];
+  if (!fromIds.includes(activityId)) return false;
+  if (from !== to && toIds.includes(activityId)) {
+    announceMove(`Already in ${to.name}. Nothing was moved.`);
+    return false;
+  }
+  const remaining = fromIds.filter(id => id !== activityId);
+  const next = from === to ? [...remaining, activityId] : [...toIds, activityId];
+  if (from === to && next.join('\n') === fromIds.join('\n')) return false;
+  if (from !== to) from.activityIds = remaining;
+  to.activityIds = next;
+  try {
+    await saveCollection(col);
+  } catch (err) {
+    console.error(err);
+    from.activityIds = fromIds;
+    to.activityIds = toIds;
+    renderAll();
+    await showMoveError();
+    return false;
+  }
+  renderAll();
+  return true;
+}
+
+async function moveActivityFromMenu(collectionId, activityId, fromSectionId, toSectionId) {
+  if (!await moveActivityInCollection(collectionId, activityId, fromSectionId, toSectionId)) return;
+  const to = teachingCollections.find(c => c.id === collectionId).sections.find(s => s.id === toSectionId);
+  focusSectionControl(toSectionId, activityId);
+  const activity = allActivities.find(a => a.id === activityId);
+  announceMove(`${activity?.title || makeDefaultTitle(activity || {})} moved to ${to.name}`);
+}
+
+async function nudgeSection(collectionId, sectionId, step) {
+  const col = teachingCollections.find(c => c.id === collectionId);
+  const index = col ? col.sections.findIndex(s => s.id === sectionId) : -1;
+  if (index < 0 || !col.sections[index + step]) return;
+  const previous = col.sections;
+  const sections = [...previous];
+  [sections[index], sections[index + step]] = [sections[index + step], sections[index]];
+  col.sections = sections;
+  try {
+    await saveCollection(col);
+  } catch (err) {
+    console.error(err);
+    col.sections = previous;
+    renderAll();
+    await showMoveError();
+    return;
+  }
+  renderAll();
+  focusSectionControl(sectionId);
+  announceMove(`${previous[index].name} moved ${step < 0 ? 'up' : 'down'}`);
+}
+
+function showMoveToSectionModal(col, fromSection, activity) {
+  const previousFocus = document.activeElement;
+  const title = activity.title || makeDefaultTitle(activity);
+  const titleId = `moveModalTitle_${Date.now()}`;
+  const overlay = document.createElement('div');
+  overlay.className = 'dashboard-modal-overlay';
+  overlay.innerHTML = `
+    <div class="dashboard-modal move-modal" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
+      <div class="dashboard-modal-head">
+        <div class="dashboard-modal-title" id="${titleId}">Move to section</div>
+        <div class="dashboard-modal-text">${escHtml(title)}</div>
+      </div>
+      <div class="dashboard-modal-body">
+        <fieldset class="move-list">
+          <legend class="move-legend">Choose a section</legend>
+          ${col.sections.map(section => {
+            const ids = (section.activityIds || []).filter(id => allActivities.some(a => a.id === id));
+            const isCurrent = section.id === fromSection.id;
+            const hasCopy = (section.activityIds || []).includes(activity.id);
+            const note = isCurrent ? 'Current' : hasCopy ? 'Already here' : `${ids.length} activit${ids.length === 1 ? 'y' : 'ies'}`;
+            return `<label class="move-option${hasCopy ? ' is-unavailable' : ''}">
+              <input type="radio" name="moveTarget" value="${escHtml(section.id)}" ${hasCopy ? 'disabled' : ''}>
+              <span class="move-dot" style="background:${escHtml(section.color || col.color || fallbackCollectionColor(col.id))}" aria-hidden="true"></span>
+              <span class="move-name">${escHtml(section.name)}</span>
+              <span class="move-note">${note}</span>
+            </label>`;
+          }).join('')}
+        </fieldset>
+      </div>
+      <div class="dashboard-modal-actions">
+        <button class="dashboard-modal-secondary" type="button" data-action="cancel">Cancel</button>
+        <button class="dashboard-modal-primary" type="button" data-action="primary" disabled>Move</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const dialog = overlay.querySelector('.move-modal');
+  const move = overlay.querySelector('[data-action="primary"]');
+  const close = () => {
+    document.removeEventListener('keydown', onKeydown);
+    overlay.remove();
+    previousFocus?.focus?.();
+  };
+  const onKeydown = event => {
+    if (event.key === 'Escape') return close();
+    if (event.key !== 'Tab') return;
+    const stops = [...dialog.querySelectorAll('input:not(:disabled), button:not(:disabled)')];
+    const first = stops[0], last = stops[stops.length - 1];
+    const outside = !stops.includes(document.activeElement);
+    if (event.shiftKey && (document.activeElement === first || outside)) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && (document.activeElement === last || outside)) { event.preventDefault(); first.focus(); }
+  };
+  document.addEventListener('keydown', onKeydown);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  overlay.querySelector('[data-action="cancel"]').addEventListener('click', close);
+  overlay.addEventListener('change', () => { move.disabled = false; });
+  move.addEventListener('click', () => {
+    const target = overlay.querySelector('input[name="moveTarget"]:checked');
+    if (!target) return;
+    close();
+    moveActivityFromMenu(col.id, activity.id, fromSection.id, target.value);
+  });
+  setTimeout(() => dialog.focus(), 0);
 }
 
 async function saveCollection(col) {
