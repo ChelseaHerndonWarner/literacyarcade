@@ -78,6 +78,8 @@ config = {'hosting': {
     'public': 'site',
     'ignore': [],
     'rewrites': rewrites,
+    # /name/ would otherwise load the page with broken relative links.
+    'trailingSlash': False,
     # Same two headers GitHub Pages sends today.
     'headers': [{'source': '**', 'headers': [
         {'key': 'Cache-Control', 'value': 'max-age=600'},
