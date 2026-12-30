@@ -1,0 +1,11 @@
+# Never published. A trailing slash means the whole folder. Hidden (dot) files are always private. Every other tracked file must be in public-files.txt.
+functions/
+tests/
+tools/
+hosting/
+printable-templates/
+_config.yml
+firestore.rules
+firebase.json
+firebase.e2e.json
+firebase.e2e.printables.json
