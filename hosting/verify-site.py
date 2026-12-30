@@ -17,7 +17,7 @@ tracked = dict((e.split('\t', 1)[1], e.split()[2]) for e in git('ls-tree', '-r',
 public = lines('hosting/public-files.txt')
 
 def get(path, method='GET'):
-    req = urllib.request.Request(f'{base}/{quote(path)}', method=method, headers={'User-Agent': 'site-check'})
+    req = urllib.request.Request(f'{base}/{quote(path, safe="/@")}', method=method, headers={'User-Agent': 'site-check'})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, r.read(), r.headers
