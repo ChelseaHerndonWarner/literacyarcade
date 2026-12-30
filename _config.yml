@@ -1,0 +1,10 @@
+# GitHub Pages build: keep backend source, tests and admin tools off the public website.
+exclude:
+  - functions
+  - tests
+  - tools
+  - firestore.rules
+  - firebase.json
+  - firebase.e2e.json
+  - firebase.e2e.printables.json
+  - printable-templates
