@@ -73,12 +73,15 @@ if errors:
 # GitHub Pages serves /name for name.html; keep those addresses working without redirecting.
 rewrites = [{'source': '/' + p[:-5], 'destination': '/' + p}
             for p in public if p.endswith('.html') and p != '404.html']
+# GitHub Pages shows "not found" for /name/. Without this, Hosting serves the page there with
+# broken relative links, so send it to /name instead (the query string is kept).
+redirects = [{'source': r['source'] + '/', 'destination': r['source'], 'type': 301} for r in rewrites]
 config = {'hosting': {
     'site': 'literacy-arcade',
     'public': 'site',
     'ignore': [],
     'rewrites': rewrites,
-    # /name/ would otherwise load the page with broken relative links.
+    'redirects': redirects,
     'trailingSlash': False,
     # Same two headers GitHub Pages sends today.
     'headers': [{'source': '**', 'headers': [

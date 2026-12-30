@@ -39,11 +39,26 @@ def check(job):
 jobs = [(p, p) for p in public] + [('', 'index.html')]
 jobs += [(p[:-5], p) for p in public if p.endswith('.html') and p != '404.html']
 jobs += [(p, None) for p in tracked if p not in public] + [('no-such-page', None)]
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+def check_slash(path):
+    # /name/ must not serve the page: "not found" (Pages) or a redirect to /name (Hosting).
+    try:
+        urllib.request.build_opener(NoRedirect).open(f'{base}/{quote(path)}/?q=1', timeout=60)
+        return f'page loads with a trailing slash: /{path}/'
+    except urllib.error.HTTPError as e:
+        where = e.headers.get('Location') or ''
+        ok = e.code == 404 or (e.code == 301 and where.endswith(f'/{path}?q=1'))
+        return None if ok else f'wrong ({e.code} {where}): /{path}/'
+
+slashed = [p[:-5] for p in public if p.endswith('.html') and p != '404.html']
 with ThreadPoolExecutor(6) as pool:
-    bad = [r for r in pool.map(check, jobs) if r]
+    bad = [r for r in pool.map(check, jobs) if r] + [r for r in pool.map(check_slash, slashed) if r]
 headers = get('index.html', 'HEAD')[2]
 if headers.get('Cache-Control') != 'max-age=600':
     bad.append(f'Cache-Control is {headers.get("Cache-Control")}')
-print(f'{len(jobs)} addresses checked, {len(bad)} problems')
+print(f'{len(jobs) + len(slashed)} addresses checked, {len(bad)} problems')
 print('\n'.join(bad[:30]))
 sys.exit(1 if bad else 0)
