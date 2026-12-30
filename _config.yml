@@ -8,3 +8,4 @@ exclude:
   - firebase.e2e.json
   - firebase.e2e.printables.json
   - printable-templates
+  - hosting
